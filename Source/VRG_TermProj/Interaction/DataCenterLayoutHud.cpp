@@ -13,6 +13,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Interaction/VrgUiStyle.h"
 #include "Interaction/VrgHudPaint.h"
+#include "Interaction/VrgNoiseView.h"
 
 namespace
 {
@@ -170,7 +171,7 @@ void ADataCenterLayoutHud::DrawTemperatureLabels()
 		P.C = Canvas;
 		P.S = VrgUi::HudScale(Canvas->ClipX, Canvas->ClipY);
 		const float S = P.S, Pad = 7.f * S, ChipH = 20.f * S, Lift = 12.f * S;
-		TArray<FBox2D> Taken;
+		TArray<FBox2D> Taken = LabelReserved;   // the noise callout area stays free
 		for (const FLabel& L : Labels)
 		{
 			FString Head = L.Text, Rest;
@@ -267,6 +268,18 @@ void ADataCenterLayoutHud::DrawHUD()
 		// (UMG DPI curve, VrgUi::HudScale); the leak tool panel sits right of the KPI column, under the status bar.
 		PanelRects.Reset();
 		const float S = VrgUi::HudScale(Canvas->ClipX, Canvas->ClipY);
+		// 2026-12-01: the noise callout keeps its place; 3D labels that would overlap it are skipped (same rule as two
+		// labels overlapping each other).
+		LabelReserved.Reset();
+		{
+			FVrgNoiseView NV; FBox2D Chip; FString Head, Rest;
+			if (GatherNoiseView(NV) && NoiseCallout(NV, S, Chip, Head, Rest))
+			{
+				LabelReserved.Add(Chip.ExpandBy(FVector2D(4.f * S, 4.f * S)));
+				LabelReserved.Add(FBox2D(NV.SelectedScreen - FVector2D(10.f * S, 10.f * S), NV.SelectedScreen + FVector2D(10.f * S, 10.f * S)));
+				LabelReserved.Add(FBox2D(FVector2D(NV.SelectedScreen.X - 2.f * S, Chip.Max.Y), FVector2D(NV.SelectedScreen.X + 2.f * S, NV.SelectedScreen.Y)));
+			}
+		}
 		DrawTemperatureLabels();
 		const float LeakLeft = 16.f * S + 288.f * S + 12.f * S;
 		DrawRackLeakTool(LeakLeft, VrgUi::BarBottom(S) + 14.f * S + 5.f, FMath::Max(Canvas->ClipX - LeakLeft - 380.f * S - 28.f * S, 200.f));

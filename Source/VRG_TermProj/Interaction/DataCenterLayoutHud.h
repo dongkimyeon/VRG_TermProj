@@ -27,6 +27,10 @@ private:
 	// 2026-11-28 noise in the new UI (DataCenterNoiseHudV2.cpp): receiver dots, picked-point callout, colour bar.
 	bool GatherNoiseView(FVrgNoiseView& Out) const;
 	void DrawNoiseV2(float LegendBottomMargin);
+	// The picked receiver's callout: chip rectangle and texts (shared by the drawing and the label layout).
+	bool NoiseCallout(const FVrgNoiseView& V, float S, FBox2D& OutChip, FString& OutHead, FString& OutRest) const;
+	// 2026-12-01: screen areas the 3D labels must leave free (the noise callout), filled before the labels are laid out.
+	TArray<FBox2D> LabelReserved;
 	void DrawMarquee();
 	TSharedPtr<FVrgHudV2State> V2;
 	TArray<FBox2D> PanelRects;   // panels drawn this frame, viewport pixels (display only)

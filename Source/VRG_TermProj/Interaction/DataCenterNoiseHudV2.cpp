@@ -62,6 +62,26 @@ bool ADataCenterLayoutHud::GatherNoiseView(FVrgNoiseView& Out) const
 	return true;
 }
 
+bool ADataCenterLayoutHud::NoiseCallout(const FVrgNoiseView& V, float S, FBox2D& OutChip, FString& OutHead, FString& OutRest) const
+{
+	using namespace VrgNoise;
+	if (!V.Selected || !Canvas) return false;
+	VrgUi::FHudPaint P;
+	P.C = Canvas;
+	P.S = S;
+	const FLevel& L = V.Selected->Latest.Pressure;
+	const TOptional<double> Eq = V.Selected->Average.GetDb();
+	OutHead = L.Db.IsSet() ? FString::Printf(TEXT("%.1f dBA"), *L.Db) : FString(NoiseLevelState(L));
+	OutRest = FString::Printf(TEXT("LAeq %s"), Eq.IsSet() ? *FString::Printf(TEXT("%.1f dBA"), *Eq) : V.Selected->Average.GetState());
+	if (L.MissingSources > 0) OutRest += FString::Printf(TEXT("  ·  누락 %d (부분 합계)"), L.MissingSources);
+	OutRest += TEXT("  ·  ") + V.SelectedGroup;
+	const float Pad = 8.f * S, H = 22.f * S;
+	const float W = 3.f * S + Pad + P.Measure(OutHead, 11.f, true).X + 10.f * S + P.Measure(OutRest, 9.5f).X + Pad;
+	const FVector2D A = V.SelectedScreen;
+	OutChip = FBox2D(FVector2D(A.X - .5f * W, A.Y - 16.f * S - H), FVector2D(A.X + .5f * W, A.Y - 16.f * S));
+	return true;
+}
+
 // Receiver dots, the picked point's callout and the colour bar (bottom right, above the air legend when it is shown).
 void ADataCenterLayoutHud::DrawNoiseV2(float LegendBottomMargin)
 {
@@ -84,14 +104,10 @@ void ADataCenterLayoutHud::DrawNoiseV2(float LegendBottomMargin)
 		const FLinearColor Col(NoiseLevelColor(L));
 		const FVector2D A = V.SelectedScreen;
 		P.Frame(A.X - 8.f * S, A.Y - 8.f * S, 16.f * S, 16.f * S, VrgUi::ActiveTheme().bLight ? Text() : FLinearColor::White);
-		const TOptional<double> Eq = V.Selected->Average.GetDb();
-		const FString Head = L.Db.IsSet() ? FString::Printf(TEXT("%.1f dBA"), *L.Db) : FString(NoiseLevelState(L));
-		FString Rest = FString::Printf(TEXT("LAeq %s"), Eq.IsSet() ? *FString::Printf(TEXT("%.1f dBA"), *Eq) : V.Selected->Average.GetState());
-		if (L.MissingSources > 0) Rest += FString::Printf(TEXT("  ·  누락 %d (부분 합계)"), L.MissingSources);
-		Rest += TEXT("  ·  ") + V.SelectedGroup;
-		const float Pad = 8.f * S, H = 22.f * S;
-		const float W = 3.f * S + Pad + P.Measure(Head, 11.f, true).X + 10.f * S + P.Measure(Rest, 9.5f).X + Pad;
-		const float X0 = A.X - .5f * W, Y0 = A.Y - 16.f * S - H;
+		FBox2D Chip; FString Head, Rest;
+		NoiseCallout(V, S, Chip, Head, Rest);
+		const float Pad = 8.f * S, H = 22.f * S, W = Chip.Max.X - Chip.Min.X;
+		const float X0 = Chip.Min.X, Y0 = Chip.Min.Y;
 		P.Rect(A.X - .5f, Y0 + H, 1.f, 8.f * S, WithAlpha(Col, .8f));
 		P.Rect(X0, Y0, W, H, WithAlpha(Panel(), .92f));
 		P.Frame(X0, Y0, W, H, Line());

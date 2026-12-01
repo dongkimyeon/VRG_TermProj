@@ -1372,7 +1372,25 @@ async function pollRacks() {
   if (d.ok && d.status === 200) detail = await d.json();
   else if (!detailPending) throw new Error('랙 상세 HTTP ' + d.status);
 }
-const NAME = r => (r.kind === 'spine' ? '스파인 ' : '랙 ') + (r.inlet + 1);
+// 2026-12-01: cabinet names as in the game HUD - racks and spines numbered separately in the dashboard row order
+// ("랙 #3", "스파인 #1"); actor names (RackThermalActor_UAID_...) and "rack/placed/" ids are shown with these.
+let cabNamesFor = null, cabNamesMap = new Map();
+function cabNames() {
+  if (racks && racks !== cabNamesFor) {
+    cabNamesFor = racks; cabNamesMap = new Map(); let nr = 0, ns = 0;
+    for (const r of racks.racks || []) cabNamesMap.set(r.name, r.kind === 'spine' ? `스파인 #${++ns}` : `랙 #${++nr}`);
+  }
+  return cabNamesMap;
+}
+const NAME = r => cabNames().get(r.name) || (r.kind === 'spine' ? '스파인 ' : '랙 ') + (r.inlet + 1);
+const SENSOR_PART = { cold_plate: '냉각판', manifold: '매니폴드', drip_tray: '드립 트레이', manifold_rope: '매니폴드 로프', rear_rope: '뒤 로프' };
+function cabShort(id) {
+  if (/^instrument:\d+$/.test(String(id))) return '계측 지점 #' + String(id).slice(11);   // pipe ropes and spot detectors
+  let s = String(id || '').replace(/\b[a-z]+\/(placed|auto)\//g, '');
+  for (const [actor, short] of cabNames()) if (s.includes(actor)) s = s.split('랙 ' + actor).join(short).split(actor).join(short);
+  if (s.includes(':')) s = s.split(':').map((part, i) => i === 0 ? part : (/^tray\d+$/.test(part) ? '트레이 ' + part.slice(4) : SENSOR_PART[part] || part)).join(' · ');
+  const i = s.indexOf('_UAID_'); return i > 0 ? s.slice(0, i) : s;   // an actor not in the rack list (CDU, CRAH): class name only
+}
 function renderRacks() {
   if (!racks) return;
   if (racks.racks.length === 0) {
@@ -1752,7 +1770,7 @@ const PHASE_NAME = { wet: '젖음', tripped: '트립(전원 차단)', damaged: '
 const CAUSE_NAME = { spray: '분사', flood: '침수', interior: '랙 안 물', rear: '뒤쪽' };
 // W4 tables (2026-11-24): targets that are not normal now, and the latest state changes (copies of the state model / fault monitor).
 function impactTables(W) {
-  const who = x => esc(shortId(x.equipmentId)) + (x.slot >= 0 ? ` 슬롯 ${x.slot}` : '') + (x.device ? ` <span class="sub2">${esc(x.device)}</span>` : '');
+  const who = x => esc(cabShort(x.equipmentId)) + (x.slot >= 0 ? ` 슬롯 ${x.slot}` : '') + (x.device ? ` <span class="sub2">${esc(x.device)}</span>` : '');
   const tS = v => v >= 0 ? v.toFixed(1) : '-';
   let h = '';
   const T = W.targets || [];
@@ -1765,7 +1783,6 @@ function impactTables(W) {
       + `<td>${e.cutAppliedS >= 0 ? ((e.itAfterW - e.itBeforeW) / 1e3).toFixed(1) : '-'}</td></tr>`).join('') + '</tbody></table></div>';
   return h;
 }
-function shortId(id) { const s = String(id || ''); const i = s.indexOf('_UAID_'); return i > 0 ? s.slice(0, i) : s; }
 
 function renderCheck() {
   const s = statusJ;
@@ -1798,15 +1815,15 @@ function renderCheck() {
       ['공정값 경보', I.processAlarms.length, I.processAlarms.length > 0]]);
     h += '<div class="sub2" style="margin-top:8px">감지기 종류별 (수 / 경보)</div>' + kvGrid(I.leakDetectorSummary.map(t => [t.type, `${t.count} / ${t.alarms}`, t.alarms > 0]));
     if (I.leakAlarms.length) h += `<div class="scroll"><table><thead><tr><th>t s</th><th class="l">감지기</th><th class="l">종류</th><th>물 mL</th><th>첫 접촉 s</th><th class="l">구분</th></tr></thead><tbody>`
-      + I.leakAlarms.slice(-30).reverse().map(a => `<tr><td>${a.timeS.toFixed(1)}</td><td class="l">${esc(a.sensorId)}</td><td class="l">${a.type}</td>`
+      + I.leakAlarms.slice(-30).reverse().map(a => `<tr><td>${a.timeS.toFixed(1)}</td><td class="l">${esc(cabShort(a.sensorId))}</td><td class="l">${a.type}</td>`
         + `<td>${a.contactWaterM3 === undefined ? '-' : (a.contactWaterM3 * 1e6).toFixed(2)}</td><td>${fx(a.firstContactS, 1)}</td><td class="l">${a.falseAlarm ? '오경보(모의)' : a.flowBased ? '유량 기반' : '실제 물'}</td></tr>`).join('') + '</tbody></table></div>';
     if (I.leakProtection.length) h += `<div class="sub2" style="margin-top:8px">보호 동작 (W5, W4 고장과 원인 분리)</div><div class="scroll"><table><thead><tr><th>t s</th><th class="l">단계</th><th class="l">동작</th><th class="l">원인</th><th>랙</th><th>슬롯</th><th>줄</th></tr></thead><tbody>`
-      + I.leakProtection.map(e => `<tr><td>${e.timeS.toFixed(1)}</td><td class="l">${esc(e.level)}</td><td class="l">${esc(e.action)}</td><td class="l">${esc(e.trigger)}</td><td>${e.rack}</td><td>${e.slot}</td><td>${e.row}</td></tr>`).join('') + '</tbody></table></div>';
+      + I.leakProtection.map(e => `<tr><td>${e.timeS.toFixed(1)}</td><td class="l">${esc(e.level)}</td><td class="l">${esc(e.action)}</td><td class="l">${esc(cabShort(e.trigger))}</td><td>${e.rack >= 0 ? '#' + (e.rack + 1) : '-'}</td><td>${e.slot >= 0 ? e.slot : '-'}</td><td>${e.row >= 0 ? e.row + 1 : '-'}</td></tr>`).join('') + '</tbody></table></div>';
     if (I.processAlarms.length) h += `<div class="sub2" style="margin-top:8px">공정값 경보 (탱크 수위·보충수·공급-회수 불일치·압력, 위치 미상 · 판독값만)</div><div class="scroll"><table><thead><tr><th>t s</th><th class="l">루프</th><th class="l">신호</th><th>값</th></tr></thead><tbody>`
       + I.processAlarms.map(a => `<tr><td>${a.timeS.toFixed(1)}</td><td class="l">${esc(a.loop)}</td><td class="l">${esc(a.signal)}</td><td>${a.value.toPrecision(4)}</td></tr>`).join('') + '</tbody></table></div>';
     // 2026-11-24: detector faults (W5 follow-up) and who acts how fast (protection delays, estimates but the BMS cycle).
     if ((I.sensorFaults || []).length) h += `<div class="sub2" style="margin-top:8px">감지기 고장 알림 (단선 = 감시 회로가 잡은 고장, 자동 차단 없음 · 현장 점검)</div><div class="scroll"><table><thead><tr><th>t s</th><th class="l">감지기</th><th class="l">상태</th></tr></thead><tbody>`
-      + I.sensorFaults.map(f => `<tr><td>${f.timeS.toFixed(1)}</td><td class="l">${esc(f.sensorId)}</td><td class="l">${HEALTH_NAME[f.health] || esc(f.health)}</td></tr>`).join('') + '</tbody></table></div>';
+      + I.sensorFaults.map(f => `<tr><td>${f.timeS.toFixed(1)}</td><td class="l">${esc(cabShort(f.sensorId))}</td><td class="l">${HEALTH_NAME[f.health] || esc(f.health)}</td></tr>`).join('') + '</tbody></table></div>';
     const PD = I.leakProtectionDelays;
     if (PD) h += '<div class="sub2" style="margin-top:8px">보호 동작 주체별 지연 (BMS 주기만 NVIDIA 문서값, 나머지 추정)</div>' + kvGrid([
       ['트레이 BMC → 차단·타이머 시작', PD.trayBmcS + ' s'], ['컴퓨트 트레이 셧다운 타이머', PD.computeShutdownS + ' s'], ['BMS 판정 주기', PD.bmsCycleS + ' s'],
@@ -2001,6 +2018,7 @@ async function tick() {
     } else if (tab === 'check') {
       const st = await getJson('/api/status', '상태'); if (st !== undefined) statusJ = st;
       chkSensors = await getJson('/api/sensors', '센서');
+      const rk = await getJson('/api/racks', '랙'); if (rk !== undefined) racks = rk;   // cabinet names for the tables
       renderCheck();
     } else {
       await renderAb();
