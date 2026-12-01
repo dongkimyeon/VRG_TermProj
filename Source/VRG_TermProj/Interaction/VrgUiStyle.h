@@ -7,7 +7,7 @@ class FVrgFaultMonitor;
 class FInstrumentBank;
 
 // 2026-11-24 UI 데모(사용자 요청 "지금 화면을 갈아엎지 말고 데모로"): 기존 HUD·팔레트 옆에 새 HUD·팔레트를 둔다.
-// vrg.Ui.Style 0 = 기존(기본), 1 = 새 UI. F2로도 바꾼다. 표시만 바꾸며 계산·입력 경로는 그대로다(규약 5: 표시는
+// vrg.Ui.Style 0 = 기존, 1 = 새 UI(2026-11-25부터 기본, 콘솔로만 바꾼다). 표시만 바꾸며 계산·입력 경로는 그대로다(규약 5: 표시는
 // 게임 스레드에서 이미 있는 값을 읽기만 한다).
 namespace VrgUi
 {
@@ -19,8 +19,8 @@ namespace VrgUi
 	VRG_TERMPROJ_API bool IsNewPanels();
 	VRG_TERMPROJ_API void SetNewPanels(bool bNew);
 
-	// 2026-11-28 UI 테마(사용자: "다른 버전 데모 3개, 골라서 확정"): 색과 스타일 값 묶음. vrg.Ui.Theme 0 = 지금 모양
-	// (값 그대로), 1 = 관제실 앰버, 2 = 라이트, 3 = 네온 미니멀. 표시 전용(물리 값 아님). 색은 sRGB.
+	// 2026-11-28 UI 테마, 2026-12-01 사용자 결정으로 세 가지(A 기본·B 관제실 앰버·C 라이트, 네온은 뺌)를 F1·F2·F3로 바꾼다.
+	// vrg.Ui.Theme 0 = A(기본, 값 그대로), 1 = B, 2 = C. 표시 전용(물리 값 아님). 색은 sRGB.
 	struct FTheme
 	{
 		const TCHAR* Name;
@@ -34,7 +34,7 @@ namespace VrgUi
 		bool bCardStripTop;     // 지표 카드 상태 띠를 위쪽에(아니면 왼쪽)
 		bool bLight;            // 밝은 바탕: 3D 말풍선 글자를 값 색 대신 본문 색으로
 	};
-	inline constexpr int32 NumThemes = 4;
+	inline constexpr int32 NumThemes = 3;
 	VRG_TERMPROJ_API int32 ThemeIndex();
 	VRG_TERMPROJ_API void SetThemeIndex(int32 Index);
 	VRG_TERMPROJ_API const FTheme& GetTheme(int32 Index);

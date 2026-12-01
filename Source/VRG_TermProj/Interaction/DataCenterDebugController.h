@@ -405,11 +405,16 @@ private:
 	void RebindLayoutRack(ARackThermalActor* Rack, ARackThermalActor* Previous = nullptr);
 	UPROPERTY(Transient)
 	TObjectPtr<ULayoutRackPalette> RackPalette;
-	// 2026-11-24 UI demo (vrg.Ui.Style 1): side palette shown instead of RackPalette; F2 toggles the style.
+	// 2026-11-24 UI demo (vrg.Ui.Style 1): side palette shown instead of RackPalette.
 	UPROPERTY(Transient) TObjectPtr<UVrgPaletteV2> PaletteV2;
 	bool bLastUiNewStyle = false;
 	void UpdateUiStyleWidgets();
-	void OnToggleUiStyle();
+	// 2026-12-01 user decision: F1 / F2 / F3 = UI theme A default / B control-room amber / C light (vrg.Ui.Theme). The
+	// F2 switch to the previous UI is gone (vrg.Ui.Style stays a console setting).
+	void SelectUiTheme(int32 Theme);
+	void OnThemeA() { SelectUiTheme(0); }
+	void OnThemeB() { SelectUiTheme(1); }
+	void OnThemeC() { SelectUiTheme(2); }
 	// 2026-11-28 N (simulation mode): noise view on/off (vrg.Noise.Show). With no receivers set it lays an indoor map
 	// (ear height, the finest spacing within the 256-point limit) and removes that map again when turned off.
 	void OnToggleNoiseView();

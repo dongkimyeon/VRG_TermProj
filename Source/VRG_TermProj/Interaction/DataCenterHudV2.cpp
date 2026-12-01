@@ -306,8 +306,9 @@ void ADataCenterLayoutHud::DrawHudV2()
 		}
 		// Right side: alarms, help, classic UI.
 		float R = W - BarX - (bFloat ? 14.f * S : Margin);
-		R -= P.KeyHintWidth(TEXT("F2"), TEXT("기존 UI"));
-		P.KeyHint(TEXT("F2"), TEXT("기존 UI"), R, Cy);
+		const FString ThemeHint = FString::Printf(TEXT("테마 %s"), VrgUi::ActiveTheme().Name);   // F1 / F2 / F3
+		R -= P.KeyHintWidth(TEXT("F1~F3"), ThemeHint);
+		P.KeyHint(TEXT("F1~F3"), ThemeHint, R, Cy);
 		R -= 16.f * S + P.KeyHintWidth(TEXT("H"), TEXT("단축키"));
 		P.KeyHint(TEXT("H"), TEXT("단축키"), R, Cy);
 		R -= 16.f * S;

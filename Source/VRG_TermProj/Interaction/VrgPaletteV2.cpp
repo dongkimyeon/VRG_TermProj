@@ -167,7 +167,7 @@ void UVrgPaletteV2::NativeOnInitialized()
 	PlacingNote = MakeText(WidgetTree, TEXT("배치 중 · 클릭 확정 · R 회전 · Esc 취소"), 10, Amber());
 	Pad(Col->AddChildToVerticalBox(PlacingNote), 4, 6);
 	Pad(Col->AddChildToVerticalBox(MakeRule(WidgetTree)), 4, 6);
-	Pad(Col->AddChildToVerticalBox(MakeText(WidgetTree, TEXT("F2 기존 UI로 보기"), 9, Text3())), 0, 0);
+	Pad(Col->AddChildToVerticalBox(MakeText(WidgetTree, TEXT("F1·F2·F3 화면 테마 A·B·C"), 9, Text3())), 0, 0);
 	SetTab(0);
 }
 

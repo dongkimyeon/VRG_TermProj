@@ -1,5 +1,5 @@
 ﻿# 2026-11-24 UI 데모 실행: L_Test를 창 모드 게임으로 열고 새 UI(vrg.Ui.Style 1)로 시작한다.
-# 실행 중 F2로 기존 UI와 번갈아 볼 수 있다. Editor 빌드가 먼저 되어 있어야 한다.
+# 실행 중 F1·F2·F3로 화면 테마 A·B·C를 바꾼다. Editor 빌드가 먼저 되어 있어야 한다.
 # 사용: powershell -ExecutionPolicy Bypass -File Tools\UI데모_실행.ps1 [-Engine E:\UE_5.8] [-Scenario leak|leakprotect|flood|pump|valve|heatwave]
 param(
     [string]$Engine = "E:\UE_5.8",

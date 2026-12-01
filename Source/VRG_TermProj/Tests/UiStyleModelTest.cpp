@@ -24,6 +24,26 @@ bool FVrgUiStyleModelTest::RunTest(const FString& Parameters)
 	bool bF2Debug = false;
 	for (const FKeyBind& B : GetDefault<UPlayerInput>()->DebugExecBindings) bF2Debug |= B.Key == EKeys::F2;
 	TestFalse(TEXT("no engine debug exec binding on F2"), bF2Debug);
+	// 2026-12-01: F1 / F2 / F3 = UI themes A / B / C; the engine debug bindings on F1 and F3 are removed as well.
+	bool bF1Debug = false, bF3Debug = false;
+	for (const FKeyBind& B : GetDefault<UPlayerInput>()->DebugExecBindings) { bF1Debug |= B.Key == EKeys::F1; bF3Debug |= B.Key == EKeys::F3; }
+	TestFalse(TEXT("no engine debug exec binding on F1"), bF1Debug);
+	TestFalse(TEXT("no engine debug exec binding on F3"), bF3Debug);
+	TestEqual(TEXT("three UI themes"), VrgUi::NumThemes, 3);
+	{
+		const int32 Was = VrgUi::ThemeIndex();
+		for (int32 T = 0; T < VrgUi::NumThemes; ++T)
+		{
+			VrgUi::SetThemeIndex(T);
+			TestEqual(FString::Printf(TEXT("theme %d selected"), T), VrgUi::ThemeIndex(), T);
+			TestTrue(FString::Printf(TEXT("theme %d has a name"), T), FCString::Strlen(VrgUi::ActiveTheme().Name) > 0);
+		}
+		VrgUi::SetThemeIndex(7);
+		TestEqual(TEXT("out-of-range theme clamps to the last"), VrgUi::ThemeIndex(), VrgUi::NumThemes - 1);
+		VrgUi::SetThemeIndex(Was);
+		if (IConsoleVariable* Tv = IConsoleManager::Get().FindConsoleVariable(TEXT("vrg.Ui.Theme")))
+			TestEqual(TEXT("theme A is the default"), Tv->GetDefaultValue(), FString(TEXT("0")));
+	}
 	// 2026-11-28: N = noise view; it must not collide with an engine debug binding either.
 	bool bNDebug = false;
 	for (const FKeyBind& B : GetDefault<UPlayerInput>()->DebugExecBindings) bNDebug |= B.Key == EKeys::N;

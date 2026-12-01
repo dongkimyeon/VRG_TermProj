@@ -381,7 +381,9 @@ void ADataCenterDebugController::SetupInputComponent()
 		{ TEXT("AirView"), EKeys::V, &ADataCenterDebugController::OnCycleAirView },     // air display modes (simulation mode)
 		{ TEXT("SimSpeedDown"), EKeys::LeftBracket, &ADataCenterDebugController::OnSimSpeedDown },   // 2026-11-12 time scale
 		{ TEXT("SimSpeedUp"), EKeys::RightBracket, &ADataCenterDebugController::OnSimSpeedUp },
-		{ TEXT("ToggleUiStyle"), EKeys::F2, &ADataCenterDebugController::OnToggleUiStyle },   // 2026-11-24 UI demo
+		{ TEXT("UiThemeA"), EKeys::F1, &ADataCenterDebugController::OnThemeA },   // 2026-12-01 UI themes
+		{ TEXT("UiThemeB"), EKeys::F2, &ADataCenterDebugController::OnThemeB },
+		{ TEXT("UiThemeC"), EKeys::F3, &ADataCenterDebugController::OnThemeC },
 		{ TEXT("NoiseView"), EKeys::N, &ADataCenterDebugController::OnToggleNoiseView },    // 2026-11-28 noise view
 	};
 
@@ -3540,10 +3542,12 @@ void ADataCenterDebugController::OnToggleNoiseView()
 	UE_LOG(LogTemp, Display, TEXT("[Noise] N: 소음 보기 %s"), bOn ? TEXT("켬") : TEXT("끔"));
 }
 
-void ADataCenterDebugController::OnToggleUiStyle()
+void ADataCenterDebugController::SelectUiTheme(int32 Theme)
 {
-	VrgUi::SetNewStyle(!VrgUi::IsNewStyle());
-	UE_LOG(LogTemp, Display, TEXT("[VrgUi] UI 스타일: %s"), VrgUi::IsNewStyle() ? TEXT("새 UI (vrg.Ui.Style 1)") : TEXT("기존 UI (vrg.Ui.Style 0)"));
+	if (bRoomSettingsOpen) return;   // the dialog keeps the look it was built with
+	if (!VrgUi::IsNewStyle()) VrgUi::SetNewStyle(true);   // themes belong to the new UI
+	VrgUi::SetThemeIndex(Theme);
+	UE_LOG(LogTemp, Display, TEXT("[VrgUi] 테마: %s (vrg.Ui.Theme %d)"), VrgUi::ActiveTheme().Name, VrgUi::ThemeIndex());
 }
 
 // 2026-11-24 UI demo: which palette is on screen. Runs after RefreshInteractionInputMode so the existing palette keeps
@@ -3826,6 +3830,7 @@ void ADataCenterDebugController::GetHelpLines(TArray<FString>& Out) const
 		TEXT("[벽·차단막] 하나 선택 시 기즈모: W 이동 · E 회전(15도) · R 크기 · Space 전환 · Alt 스냅 끔"),
 		TEXT("[카메라] 우클릭+마우스 회전 · 우클릭+WASD/QE 비행 · 휠 전후 · 우클릭+휠 속도"),
 		TEXT("[기타] C 컨테인먼트 · Enter 시뮬레이션 · H 닫기"),
+		TEXT("[화면] F1 테마 A 기본 · F2 테마 B 관제실 앰버 · F3 테마 C 라이트"),
 	};
 	const TCHAR* SimLines[] = {
 		TEXT("[시뮬레이션] Enter 배치 모드 · R 처음부터 다시 · H 닫기"),
@@ -3835,6 +3840,7 @@ void ADataCenterDebugController::GetHelpLines(TArray<FString>& Out) const
 		TEXT("[보기] V 공기 표시: 온도 볼륨 → 유선(속도) → 유선(온도) → 유선+볼륨 → 평면(위에서) → 화살표"),
 		TEXT("[시간·시연] [ / ] 배속 0.5·1·2·4배 · 콘솔 vrg.Demo leak | leakprotect | pump | flood | valve | heatwave | clear"),
 		TEXT("[소음] N 소음 보기 켜기·끄기(수신점이 없으면 실내 지도 자동) · 화면 가운데 점의 LpA·LAeq · 콘솔 vrg.Noise.*"),
+		TEXT("[화면] F1 테마 A 기본 · F2 테마 B 관제실 앰버 · F3 테마 C 라이트"),
 	};
 	if (bLayout) for (const TCHAR* Text : LayoutLines) Out.Add(Text);
 	else for (const TCHAR* Text : SimLines) Out.Add(Text);

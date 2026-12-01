@@ -16,15 +16,22 @@ namespace
 	// One brush per theme (corner radius differs); kept alive for the draw lists.
 	const FSlateBrush* FillBrush()
 	{
-		static const FSlateRoundedBoxBrush B[VrgUi::NumThemes] = { { FLinearColor::White, 8.f * VrgUi::GetTheme(0).RadiusScale }, { FLinearColor::White, 8.f * VrgUi::GetTheme(1).RadiusScale },
-			{ FLinearColor::White, 8.f * VrgUi::GetTheme(2).RadiusScale }, { FLinearColor::White, 8.f * VrgUi::GetTheme(3).RadiusScale } };
+		static const TArray<FSlateRoundedBoxBrush> B = []
+		{
+			TArray<FSlateRoundedBoxBrush> A;
+			for (int32 I = 0; I < VrgUi::NumThemes; ++I) A.Emplace(FLinearColor::White, 8.f * VrgUi::GetTheme(I).RadiusScale);
+			return A;
+		}();
 		return &B[VrgUi::ThemeIndex()];
 	}
 	const FSlateBrush* OutlineBrush()
 	{
-		static const FSlateRoundedBoxBrush B[VrgUi::NumThemes] = {
-			{ FLinearColor::Transparent, 8.f * VrgUi::GetTheme(0).RadiusScale, FLinearColor::White, 1.f }, { FLinearColor::Transparent, 8.f * VrgUi::GetTheme(1).RadiusScale, FLinearColor::White, 1.f },
-			{ FLinearColor::Transparent, 8.f * VrgUi::GetTheme(2).RadiusScale, FLinearColor::White, 1.f }, { FLinearColor::Transparent, 8.f * VrgUi::GetTheme(3).RadiusScale, FLinearColor::White, 1.f } };
+		static const TArray<FSlateRoundedBoxBrush> B = []
+		{
+			TArray<FSlateRoundedBoxBrush> A;
+			for (int32 I = 0; I < VrgUi::NumThemes; ++I) A.Emplace(FLinearColor::Transparent, 8.f * VrgUi::GetTheme(I).RadiusScale, FLinearColor::White, 1.f);
+			return A;
+		}();
 		return &B[VrgUi::ThemeIndex()];
 	}
 	const FSlateBrush* Solid() { return FCoreStyle::Get().GetBrush("WhiteBrush"); }
