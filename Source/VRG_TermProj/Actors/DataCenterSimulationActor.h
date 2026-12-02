@@ -399,7 +399,11 @@ public:
 	// radius instead of left out (counted in ClampedNearSources). False until the indoor model has been built.
 	void SetNoiseListenerActive(bool bActive) { bNoiseListenerWanted = bActive; }
 	bool IsNoiseListenerActive() const { return bNoiseListenerWanted; }
+	// Outside the room's air domain the listener hears the drycoolers through the N3 outdoor path (atmosphere,
+	// ground, screens, reflections, DR95-shaped octaves), the same terms as a boundary receiver, while the plant runs.
+	// Indoor equipment is not heard outside (no building envelope transmission) and drycoolers are not heard inside.
 	bool EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const;
+	bool EvaluateOutdoorListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const;
 	VrgNoise::FNoiseLayout CaptureNoiseLayout() const;
 	void ApplyNoiseLayout(const VrgNoise::FNoiseLayout& ValidatedSettings);
 	const VrgNoise::FNoiseReceiverGroup& GetNoiseReceiverGroup(VrgNoise::EReceiverSet Set) const { return NoiseReceiverGroups[int32(Set)]; }
@@ -1074,6 +1078,10 @@ private:
 	mutable FIntVector ListenerCacheCell = FIntVector(-1);
 	mutable int32 ListenerCacheSources = -1;
 	mutable TArray<uint8> ListenerCacheDirect;
+	// Outdoor listening: drycooler powers and fan speed ratios of the last step (index = OutdoorNoiseSources).
+	TArray<VrgNoise::FLevel> OutdoorListenerPowers;
+	TArray<double> OutdoorListenerSpeeds;
+	bool bOutdoorListenerPlant = false;
 
 	TArray<int32> CduGroupRows;   // S8 F5: room row of every CDU group (its pump feeds the group's coolant)
 	// CDU secondary supply temperature control (2026-11-03, Tools/실사양정합_계획.md P3), one entry per CDU group:

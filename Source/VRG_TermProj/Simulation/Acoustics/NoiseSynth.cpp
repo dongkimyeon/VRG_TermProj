@@ -6,83 +6,194 @@ namespace VrgNoise
 {
 namespace
 {
-	double LowPassCoeff(double CutoffHz, double SampleRateHz)
+	constexpr double SynthOctaveHz[8] = {63, 125, 250, 500, 1000, 2000, 4000, 8000};
+
+	FSoundTimbre MakeServerFan()
 	{
-		return 1.0 - std::exp(-2.0 * UE_DOUBLE_PI * CutoffHz / SampleRateHz);
+		FSoundTimbre T;
+		// ESTIMATED broadband shape (no published octave data for the San Ace 40 fans): rising to 2..4 kHz.
+		const double Shape[8] = {-32, -26, -19, -12, -6, -1, 0, -3};
+		FMemory::Memcpy(T.OctaveDb, Shape, sizeof(Shape));
+		// Rated speeds: 9HVA 38,000; 9CRJ inlet 36,200 / outlet 32,000 min^-1. Blade count 5 is an ESTIMATE.
+		T.Rotors = {{38000.0, 5, true}, {36200.0, 5, true}, {32000.0, 5, true}};
+		T.Harmonics = 2;
+		T.Copies = 3;
+		T.DetuneSpread = .006;
+		T.ToneToBroadbandDb = -3.0;   // ESTIMATE: clearly audible whine (tones can exceed the rest by 10 dB per band)
+		return T;
 	}
-	double HighPassCoeff(double CutoffHz, double SampleRateHz)
+	FSoundTimbre MakeCrah()
 	{
-		const double Rc = 1.0 / (2.0 * UE_DOUBLE_PI * CutoffHz);
-		return Rc / (Rc + 1.0 / SampleRateHz);
+		FSoundTimbre T;
+		// Liebert PCW PW035 PWL, 10012648MAN_ENG Table 24 (same values as Pcw035IndoorCrah).
+		const double Shape[8] = {76.0, 80.7, 85.3, 89.0, 90.2, 86.0, 91.5, 76.1};
+		FMemory::Memcpy(T.OctaveDb, Shape, sizeof(Shape));
+		T.Rotors = {{1500.0, 5, true}};   // ESTIMATE: EC plug fan speed and blades
+		T.Harmonics = 3;
+		T.Copies = 2;
+		T.DetuneSpread = .01;
+		T.ToneToBroadbandDb = -14.0;
+		return T;
+	}
+	FSoundTimbre MakeCdu()
+	{
+		FSoundTimbre T;
+		// ESTIMATE (no published CDU spectrum): pump/motor energy below 500 Hz.
+		const double Shape[8] = {80, 82, 78, 72, 67, 61, 55, 48};
+		FMemory::Memcpy(T.OctaveDb, Shape, sizeof(Shape));
+		T.Rotors = {{3600.0, 2, false}, {2900.0, 7, true}};   // 120 Hz electrical hum; pump vane pass (ESTIMATE)
+		T.Harmonics = 2;
+		T.Copies = 1;
+		T.ToneToBroadbandDb = -6.0;
+		return T;
+	}
+	FSoundTimbre MakeDryCooler()
+	{
+		FSoundTimbre T;
+		// Airedale DR95 unweighted shape (same values as Liebert940EstimatedOctaves before normalisation).
+		const double Shape[8] = {88, 85, 87, 84, 83, 79, 72, 64};
+		FMemory::Memcpy(T.OctaveDb, Shape, sizeof(Shape));
+		T.Rotors = {{900.0, 5, true}};    // ESTIMATE: large EC axial fan
+		T.Harmonics = 3;
+		T.Copies = 4;
+		T.DetuneSpread = .015;
+		T.ToneToBroadbandDb = -10.0;
+		return T;
+	}
+
+	// RBJ band-pass (0 dB peak), one-octave bandwidth.
+	void DesignBandPass(double CentreHz, double SampleRateHz, double& B0, double& B2, double& A1, double& A2)
+	{
+		const double W0 = 2.0 * UE_DOUBLE_PI * FMath::Min(CentreHz, .45 * SampleRateHz) / SampleRateHz;
+		const double Alpha = std::sin(W0) * std::sinh(std::log(2.0) / 2.0 * 1.0 * W0 / std::sin(W0));
+		const double A0 = 1.0 + Alpha;
+		B0 = Alpha / A0; B2 = -Alpha / A0; A1 = -2.0 * std::cos(W0) / A0; A2 = (1.0 - Alpha) / A0;
 	}
 }
 
-void FNoiseVoiceSynth::Init(EIndoorSourceKind InKind, double SampleRateHz, uint32 Seed)
+const FSoundTimbre& TimbreFor(EListenerSound Sound)
+{
+	static const FSoundTimbre Timbres[] = {MakeServerFan(), MakeCrah(), MakeCdu(), MakeDryCooler()};
+	return Timbres[FMath::Clamp(int32(Sound), 0, 3)];
+}
+
+void FNoiseVoiceSynth::Init(EListenerSound InSound, double SampleRateHz, uint32 Seed)
 {
 	*this = FNoiseVoiceSynth();
-	Kind = InKind;
-	SampleRate = SampleRateHz > 1000.0 && FMath::IsFinite(SampleRateHz) ? SampleRateHz : 48000.0;
+	Sound = InSound;
+	SampleRate = SampleRateHz > 8000.0 && FMath::IsFinite(SampleRateHz) ? SampleRateHz : 48000.0;
 	State = Seed ? Seed : 0x9E3779B9u;
-	// ESTIMATED timbres (playback only, not fitted to the N4 spectra).
-	double HpHz = 40.0, Lp1Hz = 8000.0, Lp2Hz = 12000.0;
-	switch (Kind)
-	{
-	case EIndoorSourceKind::Rack:
-	case EIndoorSourceKind::Spine: HpHz = 400.0; Lp1Hz = 6000.0; Lp2Hz = 9000.0; ToneHz = 1750.0; ToneMix = .08; break;   // 80 mm fans
-	case EIndoorSourceKind::Crah:  HpHz = 40.0;  Lp1Hz = 900.0;  Lp2Hz = 2500.0; ToneHz = 180.0;  ToneMix = .05; break;   // large EC fans
-	case EIndoorSourceKind::Cdu:   HpHz = 30.0;  Lp1Hz = 350.0;  Lp2Hz = 1200.0; ToneHz = 120.0;  ToneMix = .35; break;   // pump motor hum
-	}
-	HpA = HighPassCoeff(HpHz, SampleRate);
-	LpA1 = LowPassCoeff(Lp1Hz, SampleRate);
-	LpA2 = LowPassCoeff(Lp2Hz, SampleRate);
-	ToneWobble = double(Seed % 997) / 997.0 * 2.0 * UE_DOUBLE_PI;   // voices of one kind do not phase-lock
+	const FSoundTimbre& T = TimbreFor(Sound);
 
-	// Normalise the noise branch to unit RMS by running the same filters on a private generator (deterministic).
+	double MaxDb = -1e9;
+	for (double Db : T.OctaveDb) MaxDb = FMath::Max(MaxDb, Db);
+	for (int32 B = 0; B < 8; ++B)
+	{
+		DesignBandPass(SynthOctaveHz[B], SampleRate, Bands[B].B0, Bands[B].B2, Bands[B].A1, Bands[B].A2);
+		BandAmp[B] = SynthOctaveHz[B] < .45 * SampleRate ? std::pow(10.0, (T.OctaveDb[B] - MaxDb) / 20.0) : 0.0;
+	}
+
+	// Tone energy share m of the unit-RMS mix; each tone sin has RMS amp/sqrt(2).
+	const double Ratio = std::pow(10.0, T.ToneToBroadbandDb / 10.0);
+	const double ToneShare = T.Rotors.IsEmpty() ? 0.0 : Ratio / (1.0 + Ratio);
+	BroadAmp = std::sqrt(1.0 - ToneShare);
+	double WeightSum = 0.0;
+	uint32 Detune = State;
+	for (const FSoundTimbre::FRotor& Rotor : T.Rotors)
+		for (int32 H = 1; H <= T.Harmonics; ++H)
+			for (int32 C = 0; C < T.Copies; ++C)
+			{
+				Detune = Detune * 1664525u + 1013904223u;
+				const double Spread = T.Copies > 1 ? T.DetuneSpread * (double(Detune >> 8) / 16777216.0 - .5) * 2.0 : 0.0;
+				FTone& Tone = Tones.AddDefaulted_GetRef();
+				Tone.BaseHz = Rotor.RatedRpm / 60.0 * Rotor.Blades * H * (1.0 + Spread);
+				Tone.bScales = Rotor.bScalesWithSpeed;
+				Tone.Amp = std::pow(10.0, -6.0 * (H - 1) / 20.0);   // -6 dB per harmonic
+				Tone.Phase = double(Detune % 6283) / 1000.0;
+				WeightSum += Tone.Amp * Tone.Amp;
+			}
+	const double ToneScale = WeightSum > 0.0 ? std::sqrt(2.0 * ToneShare / WeightSum) : 0.0;
+	for (FTone& Tone : Tones) Tone.Amp *= ToneScale;
+
+	// Normalise the broadband branch to unit RMS on a private copy (deterministic, same filters).
 	FNoiseVoiceSynth Probe = *this;
-	Probe.ToneMix = 0.0;
 	Probe.Norm = 1.0;
-	Probe.Gain = 1.0;
+	Probe.BroadAmp = 1.0;
 	const int32 Count = int32(SampleRate * .5);
-	TArray<float> Buffer;
-	Buffer.SetNumUninitialized(Count);
-	Probe.Generate(Buffer.GetData(), Count, 1.0, 0.0);
 	double Sum = 0.0;
-	for (int32 I = Count / 5; I < Count; ++I) Sum += double(Buffer[I]) * Buffer[I];   // skip the filter start-up
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const double V = Probe.Broadband();
+		if (I >= Count / 5) Sum += V * V;
+	}
 	const double Rms = std::sqrt(Sum / (Count - Count / 5));
 	Norm = Rms > 0.0 ? 1.0 / Rms : 1.0;
 }
 
 float FNoiseVoiceSynth::NextWhite()
 {
-	// xorshift32: deterministic, allocation-free, audio-thread safe.
-	State ^= State << 13; State ^= State >> 17; State ^= State << 5;
+	State ^= State << 13; State ^= State >> 17; State ^= State << 5;   // xorshift32
 	return float(double(State) / 4294967295.0 * 2.0 - 1.0);
 }
 
-void FNoiseVoiceSynth::Generate(float* Out, int32 NumSamples, double TargetRms, double RampS)
+double FNoiseVoiceSynth::Broadband()
+{
+	const double In = NextWhite();
+	double Sum = 0.0;
+	for (int32 B = 0; B < 8; ++B)
+	{
+		if (BandAmp[B] <= 0.0) continue;
+		FBiquad& F = Bands[B];
+		const double Y = F.B0 * In + F.B2 * F.X2 - F.A1 * F.Y1 - F.A2 * F.Y2;
+		F.X2 = F.X1; F.X1 = In; F.Y2 = F.Y1; F.Y1 = Y;
+		Sum += BandAmp[B] * Y;
+	}
+	return Sum;
+}
+
+double FNoiseVoiceSynth::ToneHz(int32 Rotor, double SpeedRatio) const
+{
+	const FSoundTimbre& T = TimbreFor(Sound);
+	if (!T.Rotors.IsValidIndex(Rotor)) return 0.0;
+	const auto& R = T.Rotors[Rotor];
+	return R.RatedRpm / 60.0 * R.Blades * (R.bScalesWithSpeed ? SpeedRatio : 1.0);
+}
+
+void FNoiseVoiceSynth::Generate(float* Out, int32 NumSamples, double TargetRms, double SpeedRatio, double RampS)
+{
+	Render(Out, NumSamples, TargetRms, SpeedRatio, RampS, true);
+}
+
+void FNoiseVoiceSynth::Render(float* Out, int32 NumSamples, double TargetRms, double SpeedRatio, double RampS, bool bTones)
 {
 	if (!Out || NumSamples <= 0) return;
 	if (!(TargetRms >= 0.0) || !FMath::IsFinite(TargetRms)) TargetRms = 0.0;
-	// Exponential approach with time constant RampS / 3 (95% after RampS); RampS <= 0 jumps.
+	if (!(SpeedRatio > 0.0) || !FMath::IsFinite(SpeedRatio)) SpeedRatio = 0.0;
 	const double Smooth = RampS > 0.0 ? 1.0 - std::exp(-3.0 / (RampS * SampleRate)) : 1.0;
-	// Noise and tone are mixed by energy so the sum keeps unit RMS: noise sqrt(1-m), tone sqrt(2m)·sin.
-	const double NoiseAmp = std::sqrt(FMath::Max(0.0, 1.0 - ToneMix)) * Norm;
-	const double ToneAmp = std::sqrt(2.0 * ToneMix);
-	const double PhaseStep = 2.0 * UE_DOUBLE_PI * ToneHz / SampleRate;
+	const double SpeedSmooth = 1.0 - std::exp(-1.0 / (.5 * SampleRate));   // fans spin up over ~0.5 s
+	const double Nyquist = .48 * SampleRate;
 	for (int32 I = 0; I < NumSamples; ++I)
 	{
 		Gain += Smooth * (TargetRms - Gain);
 		if (FMath::Abs(TargetRms - Gain) < 1e-9) Gain = TargetRms;
-		const double In = NextWhite();
-		const double Hp = HpA * (HpPrevOut + In - HpPrevIn);
-		HpPrevIn = In;
-		HpPrevOut = Hp;
-		Lp1 += LpA1 * (Hp - Lp1);
-		Lp2 += LpA2 * (Lp1 - Lp2);
-		Phase += PhaseStep;
-		if (Phase > 2.0 * UE_DOUBLE_PI) Phase -= 2.0 * UE_DOUBLE_PI;
-		const double Tone = ToneAmp * std::sin(Phase + .3 * std::sin(.5 * Phase + ToneWobble));
-		Out[I] = float(Gain * (NoiseAmp * Lp2 + Tone));
+		Speed += SpeedSmooth * (SpeedRatio - Speed);
+		double V = BroadAmp * Norm * Broadband();
+		if (bTones && !Tones.IsEmpty())
+		{
+			// Slow +-0.2% speed wander so the whine is alive rather than a test tone.
+			WobblePhase += 2.0 * UE_DOUBLE_PI * .23 / SampleRate;
+			if (WobblePhase > 2.0 * UE_DOUBLE_PI) WobblePhase -= 2.0 * UE_DOUBLE_PI;
+			const double Wander = 1.0 + .002 * std::sin(WobblePhase);
+			for (FTone& Tone : Tones)
+			{
+				const double Hz = Tone.BaseHz * (Tone.bScales ? Speed * Wander : 1.0);
+				if (Hz <= 0.0 || Hz >= Nyquist) continue;
+				Tone.Phase += 2.0 * UE_DOUBLE_PI * Hz / SampleRate;
+				if (Tone.Phase > 2.0 * UE_DOUBLE_PI) Tone.Phase -= 2.0 * UE_DOUBLE_PI;
+				V += Tone.Amp * std::sin(Tone.Phase);
+			}
+		}
+		Out[I] = float(Gain * V);
 	}
 }
 }

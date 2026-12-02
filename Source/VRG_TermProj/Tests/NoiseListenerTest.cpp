@@ -8,6 +8,7 @@
 #include "Actors/CoolingDistributionUnitActor.h"
 #include "Actors/DataCenterRoomActor.h"
 #include "Actors/DataCenterSimulationActor.h"
+#include "Actors/PlantEquipmentActor.h"
 #include "Actors/RackThermalActor.h"
 #include "Actors/SpineCabinetActor.h"
 #include "Engine/Engine.h"
@@ -42,11 +43,11 @@ bool FNoiseListenerMixTest::RunTest(const FString& Parameters)
 	using namespace VrgNoise;
 	TArray<FListenerPath> Paths;
 	// Group 1: two slots of one rack (direct 4e-2 + 2e-2 Pa^2), group 2 louder CRAH, group 3 quiet rack, one blocked CDU.
-	Paths.Add({1, EIndoorSourceKind::Rack, FVector(0, 0, 1), 4e-2, 1e-2});
-	Paths.Add({1, EIndoorSourceKind::Rack, FVector(0, 0, 2), 2e-2, 1e-2});
-	Paths.Add({2, EIndoorSourceKind::Crah, FVector(5, 0, 1), 9e-2, 3e-2});
-	Paths.Add({3, EIndoorSourceKind::Rack, FVector(9, 0, 1), 1e-3, 1e-2});
-	Paths.Add({4, EIndoorSourceKind::Cdu, FVector(2, 2, 1), 0.0, 5e-3});
+	Paths.Add({1, EListenerSound::ServerFan, FVector(0, 0, 1), 4e-2, 1e-2});
+	Paths.Add({1, EListenerSound::ServerFan, FVector(0, 0, 2), 2e-2, 1e-2});
+	Paths.Add({2, EListenerSound::Crah, FVector(5, 0, 1), 9e-2, 3e-2});
+	Paths.Add({3, EListenerSound::ServerFan, FVector(9, 0, 1), 1e-3, 1e-2});
+	Paths.Add({4, EListenerSound::Cdu, FVector(2, 2, 1), 0.0, 5e-3});
 	const double Total = 4e-2 + 1e-2 + 2e-2 + 1e-2 + 9e-2 + 3e-2 + 1e-3 + 1e-2 + 5e-3;
 
 	const FListenerMix Two = MixListener(Paths, 2);
@@ -75,8 +76,8 @@ bool FNoiseListenerMixTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("voice order does not depend on input order"), Back.Voices.Num() == Two.Voices.Num() && Back.Voices[0].Group == 2 && Back.Voices[1].Group == 1);
 	const TArray<FListenerPath> Empty;
 	TArray<FListenerPath> Invalid;
-	Invalid.Add({1, EIndoorSourceKind::Rack, FVector::ZeroVector, -1.0, 0.0});
-	Invalid.Add({2, EIndoorSourceKind::Rack, FVector::ZeroVector, 1.0, std::numeric_limits<double>::quiet_NaN()});
+	Invalid.Add({1, EListenerSound::ServerFan, FVector::ZeroVector, -1.0, 0.0});
+	Invalid.Add({2, EListenerSound::ServerFan, FVector::ZeroVector, 1.0, std::numeric_limits<double>::quiet_NaN()});
 	TestTrue(TEXT("empty and invalid paths are silent"), !MixListener(Empty, 4).TotalDb.IsSet() && MixListener(Invalid, 4).TotalPa2 == 0.0);
 
 	// Playback level: RefDb plays at .25 RMS, 6.0206 dB less at half, clamped at .7.
@@ -97,7 +98,7 @@ bool FNoiseListenerSynthTest::RunTest(const FString& Parameters)
 	using namespace VrgNoise;
 	constexpr double Rate = 48000.0;
 	double WorstRmsError = 0.0, WorstPeak = 0.0;
-	for (const EIndoorSourceKind Kind : {EIndoorSourceKind::Rack, EIndoorSourceKind::Spine, EIndoorSourceKind::Crah, EIndoorSourceKind::Cdu})
+	for (const EListenerSound Kind : {EListenerSound::ServerFan, EListenerSound::Crah, EListenerSound::Cdu, EListenerSound::DryCooler})
 	{
 		FNoiseVoiceSynth Synth;
 		Synth.Init(Kind, Rate, 12345u);
@@ -125,6 +126,39 @@ bool FNoiseListenerSynthTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Listener synth: worst RMS error %.4f (relative), worst crest factor %.2f"), WorstRmsError, WorstPeak / .25));
 	// Crest factor bound: at the playback limit (.3 RMS) a peak stays near full scale.
 	TestTrue(TEXT("unit-RMS generator within 5% over 1.5 s, crest factor below 4.5"), WorstRmsError < .05 && WorstPeak / .25 < 4.5);
+
+	// Server-fan whine: the blade-pass tone of the fastest rotor (San Ace 9HVA 38,000 min^-1, 5 blades estimate) stands
+	// out of the broadband and follows the model's fan speed.
+	const auto BandPower = [Rate](const TArray<float>& Samples, int32 First, double CentreHz)
+	{
+		double Sum = 0.0;
+		for (int32 K = -10; K <= 10; ++K)   // +-1% around the centre: covers the detuned copies and the slow wander
+		{
+			const double W = 2.0 * UE_DOUBLE_PI * CentreHz * (1.0 + .001 * K) / Rate;
+			double S1 = 0.0, S2 = 0.0;
+			const double C = 2.0 * std::cos(W);
+			for (int32 I = First; I < Samples.Num(); ++I) { const double S0 = Samples[I] + C * S1 - S2; S2 = S1; S1 = S0; }
+			Sum += S1 * S1 + S2 * S2 - C * S1 * S2;
+		}
+		return Sum;
+	};
+	double WorstToneDb = 1e9, WorstScaleError = 0.0;
+	for (const double Speed : {1.0, .5})
+	{
+		FNoiseVoiceSynth Fan;
+		Fan.Init(EListenerSound::ServerFan, Rate, 777u);
+		TArray<float> Samples;
+		Samples.SetNumZeroed(int32(Rate * 3.0));
+		Fan.Generate(Samples.GetData(), Samples.Num(), .25, Speed);
+		const double ToneHz = Fan.ToneHz(0, Speed);
+		WorstScaleError = FMath::Max(WorstScaleError, FMath::Abs(ToneHz - 38000.0 / 60.0 * 5.0 * Speed));
+		const int32 First = Samples.Num() - int32(Rate * .5);   // after the 0.5 s spin-up time constant
+		const double ToneDb = 10.0 * std::log10(BandPower(Samples, First, ToneHz) / BandPower(Samples, First, ToneHz * 1.2));
+		WorstToneDb = FMath::Min(WorstToneDb, ToneDb);
+		AddInfo(FString::Printf(TEXT("Server fan at speed %.2f: blade-pass %.1f Hz stands %.1f dB above the band 20%% higher"), Speed, ToneHz, ToneDb));
+	}
+	TestTrue(TEXT("server-fan blade-pass tone audible (> 10 dB above nearby broadband) and scales with speed"),
+		WorstToneDb > 10.0 && WorstScaleError < 1e-9);
 	return true;
 }
 
@@ -217,6 +251,87 @@ bool FNoiseListenerRuntimeTest::RunTest(const FString& Parameters)
 
 	AddInfo(FString::Printf(TEXT("Listener runtime: worst |LpA listener - N4 receiver| %.3e dB, voice energy relative %.3e"), WorstDb, WorstVoiceRelative));
 	TestTrue(TEXT("listener equals the N4 receiver within the measured bound"), WorstDb < 1e-9 && WorstVoiceRelative < 1e-13);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNoiseListenerOutdoorTest, "VRG.Noise.Listener.Outdoor", ListenerTestFlags)
+bool FNoiseListenerOutdoorTest::RunTest(const FString& Parameters)
+{
+	using namespace VrgNoise;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	const double PreviousSpeed = ADataCenterSimulationActor::GetRequestedSimSpeed();
+	ADataCenterSimulationActor::SetRequestedSimSpeed(1.0);
+	ON_SCOPE_EXIT
+	{
+		ADataCenterSimulationActor::SetRequestedSimSpeed(PreviousSpeed);
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	};
+	auto* Sim = World->SpawnActor<ADataCenterSimulationActor>();
+	Sim->bShowSummary = Sim->bShowPlant = Sim->bFloorDrains = false;
+	Sim->bFacilityPlant = true;
+	Sim->PlantThermalSpec.AmbientK = 298.15;
+	Sim->PlantThermalSpec.MinFanRatio = .35;
+	Sim->MaxStepsPerFrame = 1;
+	auto* Room = World->SpawnActor<ADataCenterRoomActor>();
+	World->SpawnActor<AAirFieldDebugActor>()->bShowSummary = false;
+	for (const double Y : {0.0, 66.0})
+	{
+		auto* Rack = World->SpawnActor<ARackThermalActor>(FVector(0, Y, 0), FRotator::ZeroRotator);
+		Rack->ApplyGb200Nvl72Preset();
+		Rack->bShowReadout = false;
+		Rack->RackSizeM = FVector(GjRackLayout::FrameDepthM, GjRackLayout::FrameWidthM, GjRackLayout::FrameHeightM);
+		Rack->Input.Utilization = .4;
+	}
+	World->SpawnActor<ACoolingDistributionUnitActor>(FVector(-300, 100, 0), FRotator::ZeroRotator);
+	Room->RebuildRoomNow();
+	const auto SpawnCooler = [World](const TCHAR* Id, EPlantUnitKind Kind, FVector PositionCm)
+	{
+		return VrgPlantEquipment::Spawn(World, {Id, FName(Id), FTransform(PositionCm), Kind, APlantEquipmentActor::DefaultSizeM(Kind)});
+	};
+	if (!TestTrue(TEXT("two FWS coolers and one CW cooler are placed"),
+		SpawnCooler(TEXT("ListenFwsA"), EPlantUnitKind::FwsDryCooler, FVector(2000, 0, 0))
+		&& SpawnCooler(TEXT("ListenFwsB"), EPlantUnitKind::FwsDryCooler, FVector(2000, 1500, 0))
+		&& SpawnCooler(TEXT("ListenCw"), EPlantUnitKind::CwDryCooler, FVector(1500, -1700, 0)))) return false;
+	Sim->EnterLayoutMode();
+	FRoomAirDomainSettings Domain;
+	Domain.bManual = true;
+	Domain.MinXYM = FVector2D(-4, -2); Domain.MaxXYM = FVector2D(5, 4); Domain.CeilingHeightM = 3.5;
+	FString Reason;
+	if (!TestTrue(TEXT("manual room fits the fixtures"), Sim->TrySetRoomAirDomain(Domain, Reason))) { AddError(Reason); return false; }
+	// N3 boundary receivers on a line at x = 45 m, 2 m above ground: (45,-10), (45,0), (45,10).
+	TestTrue(TEXT("boundary set"), Sim->SetOutdoorNoiseBoundary({{45, -10}, {45, 10}}, 10.0, 2.0));
+	Sim->SetNoiseListenerActive(true);
+	Sim->EnterSimulationMode();
+	for (int32 Frame = 0; Frame < 20; ++Frame) Sim->Tick(.021f);
+	const auto& Snapshot = Sim->GetOutdoorBoundarySnapshot();
+	if (!TestTrue(TEXT("plant runs and the boundary has levels"), Sim->IsFacilityPlantActive() && Snapshot.IsSet() && Snapshot->bPlantRunning
+		&& Snapshot->Receivers.Num() == 3)) return false;
+
+	double WorstDb = 0.0;
+	for (const FBoundaryReceiverLevel& Receiver : Snapshot->Receivers)
+	{
+		FListenerMix Mix;
+		if (!TestTrue(TEXT("outdoor listener evaluated"), Sim->EvaluateNoiseListener(Receiver.PositionM, 8, Mix) && Mix.bOutdoor && Mix.bPlantRunning)) return false;
+		if (!TestTrue(TEXT("both sides have a level"), Mix.TotalDb.IsSet() && Receiver.Pressure.Db.IsSet())) return false;
+		WorstDb = FMath::Max(WorstDb, FMath::Abs(*Mix.TotalDb - *Receiver.Pressure.Db));
+		TestTrue(TEXT("each running drycooler is a directional voice with its fan speed"), Mix.Voices.Num() == Mix.Sources && Mix.Sources > 0
+			&& !Mix.Voices.ContainsByPredicate([](const FListenerVoice& V) { return !V.bSpatial || V.Sound != EListenerSound::DryCooler || !(V.SpeedRatio > 0.0); }));
+		AddInfo(FString::Printf(TEXT("Outdoor listener vs N3 boundary at (%.1f, %.1f, %.1f) m: %.6f / %.6f dBA, fan speed %.3f"),
+			Receiver.PositionM.X, Receiver.PositionM.Y, Receiver.PositionM.Z, *Mix.TotalDb, *Receiver.Pressure.Db,
+			Mix.Voices.Num() ? Mix.Voices[0].SpeedRatio : 0.0));
+	}
+	FListenerMix Inside, Near;
+	Sim->EvaluateNoiseListener(FVector(-2, 1, 1.5), 8, Inside);
+	TestTrue(TEXT("inside the room the drycoolers are not heard (no envelope transmission)"), Inside.bInRoom && !Inside.bOutdoor
+		&& !Inside.Voices.ContainsByPredicate([](const FListenerVoice& V) { return V.Sound == EListenerSound::DryCooler; }));
+	Sim->EvaluateNoiseListener(FVector(20, 0, 1.5), 8, Near);
+	TestTrue(TEXT("standing next to a drycooler clamps it instead of dropping it"), Near.bOutdoor && Near.ClampedNearSources > 0 && Near.TotalDb.IsSet());
+	Sim->SetNoiseListenerActive(false);
+	Sim->EnterLayoutMode();
+	AddInfo(FString::Printf(TEXT("Outdoor listener: worst |LpA listener - N3 boundary| %.3e dB"), WorstDb));
+	TestTrue(TEXT("outdoor listener equals the N3 boundary receiver within the measured bound"), WorstDb < 1e-9);
 	return true;
 }
 

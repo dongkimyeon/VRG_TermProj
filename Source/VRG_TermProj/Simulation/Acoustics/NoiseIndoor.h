@@ -60,6 +60,7 @@ struct FIndoorSourceLevel
 	EIndoorSourceKind Kind = EIndoorSourceKind::Rack;
 	int32 Zone = INDEX_NONE;
 	FLevel Power;
+	double SpeedRatio = 0.0;   // fan or pump speed relative to rated at the last sample (0 stopped; listening tones)
 };
 
 struct FIndoorReceiverLevel

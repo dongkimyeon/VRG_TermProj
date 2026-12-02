@@ -4,25 +4,40 @@
 
 namespace VrgNoise
 {
+EListenerSound ListenerSoundOf(EIndoorSourceKind Kind)
+{
+	switch (Kind)
+	{
+	case EIndoorSourceKind::Crah: return EListenerSound::Crah;
+	case EIndoorSourceKind::Cdu: return EListenerSound::Cdu;
+	default: return EListenerSound::ServerFan;   // rack and spine slots: small server fans
+	}
+}
+
 FListenerMix MixListener(TConstArrayView<FListenerPath> Paths, int32 MaxSpatialVoices)
 {
 	FListenerMix Mix;
-	struct FGroup { int32 Group; EIndoorSourceKind Kind; FVector Weighted; double Direct; };
+	struct FGroup { int32 Group; EListenerSound Sound; FVector Weighted; double Direct; double SpeedWeighted; };
 	TArray<FGroup> Groups;
 	TMap<int32, int32> GroupIndex;
-	constexpr int32 Kinds = 4;
-	double Bed[Kinds] = {};
+	constexpr int32 Sounds = int32(EListenerSound::Count);
+	double Bed[Sounds] = {}, BedSpeed[Sounds] = {};
 	for (const FListenerPath& Path : Paths)
 	{
 		if (!(Path.DirectPa2 >= 0.0) || !(Path.DiffusePa2 >= 0.0) || !FMath::IsFinite(Path.DirectPa2 + Path.DiffusePa2)) continue;
+		const int32 S = FMath::Clamp(int32(Path.Sound), 0, Sounds - 1);
+		const double Speed = FMath::IsFinite(Path.SpeedRatio) ? FMath::Max(0.0, Path.SpeedRatio) : 1.0;
 		Mix.TotalPa2 += Path.DirectPa2 + Path.DiffusePa2;
-		Bed[int32(Path.Kind)] += Path.DiffusePa2;
+		Bed[S] += Path.DiffusePa2;
+		BedSpeed[S] += Path.DiffusePa2 * Speed;
 		if (Path.DirectPa2 <= 0.0) continue;
-		if (Path.Group == INDEX_NONE) { Bed[int32(Path.Kind)] += Path.DirectPa2; continue; }
+		if (Path.Group == INDEX_NONE) { Bed[S] += Path.DirectPa2; BedSpeed[S] += Path.DirectPa2 * Speed; continue; }
 		const int32* Found = GroupIndex.Find(Path.Group);
-		FGroup& G = Found ? Groups[*Found] : Groups[GroupIndex.Add(Path.Group, Groups.Add({Path.Group, Path.Kind, FVector::ZeroVector, 0.0}))];
+		FGroup& G = Found ? Groups[*Found]
+			: Groups[GroupIndex.Add(Path.Group, Groups.Add({Path.Group, EListenerSound(S), FVector::ZeroVector, 0.0, 0.0}))];
 		G.Weighted += Path.PositionM * Path.DirectPa2;
 		G.Direct += Path.DirectPa2;
+		G.SpeedWeighted += Path.DirectPa2 * Speed;
 	}
 	// Loudest first; ties by group id so the order never depends on the input order.
 	Groups.Sort([](const FGroup& A, const FGroup& B) { return A.Direct != B.Direct ? A.Direct > B.Direct : A.Group < B.Group; });
@@ -32,21 +47,27 @@ FListenerMix MixListener(TConstArrayView<FListenerPath> Paths, int32 MaxSpatialV
 		if (I < FMath::Max(0, MaxSpatialVoices))
 		{
 			FListenerVoice& Voice = Mix.Voices.AddDefaulted_GetRef();
-			Voice.Kind = G.Kind;
+			Voice.Sound = G.Sound;
 			Voice.Group = G.Group;
 			Voice.PositionM = G.Weighted / G.Direct;
 			Voice.MeanSquarePa2 = G.Direct;
+			Voice.SpeedRatio = G.SpeedWeighted / G.Direct;
 			Voice.bSpatial = true;
 			Mix.SpatialPa2 += G.Direct;
 		}
-		else Bed[int32(G.Kind)] += G.Direct;
+		else
+		{
+			Bed[int32(G.Sound)] += G.Direct;
+			BedSpeed[int32(G.Sound)] += G.SpeedWeighted;
+		}
 	}
-	for (int32 Kind = 0; Kind < Kinds; ++Kind)
-		if (Bed[Kind] > 0.0)
+	for (int32 S = 0; S < Sounds; ++S)
+		if (Bed[S] > 0.0)
 		{
 			FListenerVoice& Voice = Mix.Voices.AddDefaulted_GetRef();
-			Voice.Kind = EIndoorSourceKind(Kind);
-			Voice.MeanSquarePa2 = Bed[Kind];
+			Voice.Sound = EListenerSound(S);
+			Voice.MeanSquarePa2 = Bed[S];
+			Voice.SpeedRatio = BedSpeed[S] / Bed[S];
 		}
 	double Db;
 	if (Mix.TotalPa2 > 0.0 && TryLinearToDb(Mix.TotalPa2, EQuantity::SoundPressure, Db)) Mix.TotalDb = Db;

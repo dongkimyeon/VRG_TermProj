@@ -14,9 +14,8 @@ class ADataCenterSimulationActor;
 
 namespace VrgNoiseAudio
 {
-	// Timbre classes: rack and spine share the small-fan sound.
-	inline constexpr int32 NumTimbres = 3;
-	VRG_TERMPROJ_API int32 TimbreOf(VrgNoise::EIndoorSourceKind Kind);
+	// One generator per sound (server fan, CRAH, CDU, drycooler); rack and spine share the server-fan sound.
+	inline constexpr int32 NumTimbres = int32(VrgNoise::EListenerSound::Count);
 	struct FShared;   // game thread -> audio thread targets (atomics)
 }
 
@@ -27,8 +26,8 @@ class VRG_TERMPROJ_API UVrgNoiseSynthComponent : public USynthComponent
 public:
 	UVrgNoiseSynthComponent(const FObjectInitializer& ObjectInitializer);
 	void Configure(bool bSpatial, uint32 Seed);
-	// Target RMS (linear full scale 1) per timbre; the generator ramps to it, so a sudden change does not click.
-	void SetTargets(const double (&Rms)[VrgNoiseAudio::NumTimbres]);
+	// Target RMS (linear full scale 1) and speed ratio per sound; the generator ramps to them, so changes do not click.
+	void SetTargets(const double (&Rms)[VrgNoiseAudio::NumTimbres], const double (&Speed)[VrgNoiseAudio::NumTimbres]);
 	void Silence();
 
 protected:

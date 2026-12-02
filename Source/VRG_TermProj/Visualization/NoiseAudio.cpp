@@ -15,7 +15,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarNoiseAudio(TEXT("vrg.Noise.Audio"), 1,
 		TEXT("Play the indoor noise at the camera position in simulation mode (key M): 0 off, 1 on. Levels come from the N4 model."));
-	TAutoConsoleVariable<float> CVarNoiseAudioRefDb(TEXT("vrg.Noise.Audio.RefDb"), 100.f,
+	TAutoConsoleVariable<float> CVarNoiseAudioRefDb(TEXT("vrg.Noise.Audio.RefDb"), 92.f,
 		TEXT("LpA [dBA] that plays at -12 dBFS RMS. Lower it to hear quiet rooms louder; the relative levels stay as computed."));
 	TAutoConsoleVariable<float> CVarNoiseAudioGainDb(TEXT("vrg.Noise.Audio.GainDb"), 0.f,
 		TEXT("Extra playback gain [dB] on every noise voice (listening volume only)."));
@@ -24,25 +24,14 @@ namespace
 
 	constexpr double UpdateIntervalS = .1;   // listener evaluation rate [s, real time]
 	constexpr int32 MaxVoices = 16;
-
-	VrgNoise::EIndoorSourceKind KindOfTimbre(int32 Timbre)
-	{
-		using VrgNoise::EIndoorSourceKind;
-		return Timbre == 1 ? EIndoorSourceKind::Crah : Timbre == 2 ? EIndoorSourceKind::Cdu : EIndoorSourceKind::Rack;
-	}
 }
 
 namespace VrgNoiseAudio
 {
-	int32 TimbreOf(VrgNoise::EIndoorSourceKind Kind)
-	{
-		using VrgNoise::EIndoorSourceKind;
-		return Kind == EIndoorSourceKind::Crah ? 1 : Kind == EIndoorSourceKind::Cdu ? 2 : 0;
-	}
-
 	struct FShared
 	{
 		std::atomic<float> Target[NumTimbres] = {};
+		std::atomic<float> Speed[NumTimbres] = {};
 	};
 
 	// Runs on the audio render thread. Holds no UObject (rule 5): it reads only the shared atomics.
@@ -51,7 +40,7 @@ namespace VrgNoiseAudio
 	public:
 		FGenerator(TSharedPtr<FShared, ESPMode::ThreadSafe> InShared, float SampleRate, uint32 Seed) : Shared(MoveTemp(InShared))
 		{
-			for (int32 T = 0; T < NumTimbres; ++T) Synth[T].Init(KindOfTimbre(T), SampleRate, Seed * 7919u + uint32(T) * 104729u + 1u);
+			for (int32 T = 0; T < NumTimbres; ++T) Synth[T].Init(VrgNoise::EListenerSound(T), SampleRate, Seed * 7919u + uint32(T) * 104729u + 1u);
 		}
 		virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override
 		{
@@ -61,7 +50,7 @@ namespace VrgNoiseAudio
 			{
 				const double Target = Shared->Target[T].load(std::memory_order_relaxed);
 				if (Target <= 0.0 && Synth[T].CurrentRms() <= 0.0) continue;
-				Synth[T].Generate(Scratch.GetData(), NumSamples, Target);
+				Synth[T].Generate(Scratch.GetData(), NumSamples, Target, Shared->Speed[T].load(std::memory_order_relaxed));
 				for (int32 I = 0; I < NumSamples; ++I) OutAudio[I] += Scratch[I];
 			}
 			return NumSamples;
@@ -89,16 +78,20 @@ void UVrgNoiseSynthComponent::Configure(bool bSpatial, uint32 InSeed)
 	AttenuationOverrides.bSpatialize = bSpatial;
 }
 
-void UVrgNoiseSynthComponent::SetTargets(const double (&Rms)[VrgNoiseAudio::NumTimbres])
+void UVrgNoiseSynthComponent::SetTargets(const double (&Rms)[VrgNoiseAudio::NumTimbres], const double (&Speed)[VrgNoiseAudio::NumTimbres])
 {
 	for (int32 T = 0; T < VrgNoiseAudio::NumTimbres; ++T)
+	{
 		Shared->Target[T].store(float(FMath::IsFinite(Rms[T]) ? FMath::Max(0.0, Rms[T]) : 0.0), std::memory_order_relaxed);
+		// Keep the last speed while fading out so a released voice does not slide in pitch.
+		if (Rms[T] > 0.0 && FMath::IsFinite(Speed[T])) Shared->Speed[T].store(float(FMath::Max(0.0, Speed[T])), std::memory_order_relaxed);
+	}
 }
 
 void UVrgNoiseSynthComponent::Silence()
 {
 	const double Zero[VrgNoiseAudio::NumTimbres] = {};
-	SetTargets(Zero);
+	SetTargets(Zero, Zero);
 }
 
 ISoundGeneratorPtr UVrgNoiseSynthComponent::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams)
@@ -200,24 +193,34 @@ void AVrgNoiseAudioActor::Tick(float DeltaSeconds)
 			for (int32 Slot = 0; Slot < Voices; ++Slot)
 				if (!Taken[Slot]) { SlotOf[V] = Slot; Taken[Slot] = true; break; }
 
-	double Bed[VrgNoiseAudio::NumTimbres] = {};
+	double Bed[VrgNoiseAudio::NumTimbres] = {}, BedSpeed[VrgNoiseAudio::NumTimbres] = {};
 	for (int32 V = 0; V < Mix.Voices.Num(); ++V)
 	{
 		const VrgNoise::FListenerVoice& Voice = Mix.Voices[V];
-		const int32 Timbre = VrgNoiseAudio::TimbreOf(Voice.Kind);
-		if (!Voice.bSpatial || SlotOf[V] == INDEX_NONE) { Bed[Timbre] += Voice.MeanSquarePa2; continue; }
+		const int32 Timbre = int32(Voice.Sound);
+		if (!Voice.bSpatial || SlotOf[V] == INDEX_NONE)
+		{
+			Bed[Timbre] += Voice.MeanSquarePa2;
+			BedSpeed[Timbre] += Voice.MeanSquarePa2 * Voice.SpeedRatio;
+			continue;
+		}
 		UVrgNoiseSynthComponent* Comp = SpatialVoices[SlotOf[V]];
 		VoiceGroup[SlotOf[V]] = Voice.Group;
 		Comp->SetWorldLocation(SimUnits::MetersToUnreal(Voice.PositionM));
-		double Targets[VrgNoiseAudio::NumTimbres] = {};
+		double Targets[VrgNoiseAudio::NumTimbres] = {}, Speeds[VrgNoiseAudio::NumTimbres] = {};
 		Targets[Timbre] = Gain * VrgNoise::PlaybackRms(Voice.MeanSquarePa2, RefDb);
-		Comp->SetTargets(Targets);
+		Speeds[Timbre] = Voice.SpeedRatio;
+		Comp->SetTargets(Targets, Speeds);
 	}
 	for (int32 Slot = 0; Slot < SpatialVoices.Num(); ++Slot)
 		if (!Taken.IsValidIndex(Slot) || !Taken[Slot]) { SpatialVoices[Slot]->Silence(); VoiceGroup[Slot] = INDEX_NONE; }
 	double BedRms[VrgNoiseAudio::NumTimbres];
-	for (int32 T = 0; T < VrgNoiseAudio::NumTimbres; ++T) BedRms[T] = Gain * VrgNoise::PlaybackRms(Bed[T], RefDb);
-	BedVoice->SetTargets(BedRms);
+	for (int32 T = 0; T < VrgNoiseAudio::NumTimbres; ++T)
+	{
+		BedRms[T] = Gain * VrgNoise::PlaybackRms(Bed[T], RefDb);
+		BedSpeed[T] = Bed[T] > 0.0 ? BedSpeed[T] / Bed[T] : 0.0;
+	}
+	BedVoice->SetTargets(BedRms, BedSpeed);
 	LastMix = MoveTemp(Mix);
 }
 
@@ -231,8 +234,8 @@ namespace
 			for (TActorIterator<AVrgNoiseAudioActor> It(World); It; ++It)
 			{
 				const VrgNoise::FListenerMix& Mix = It->GetLastMix();
-				UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] playing=%d in_room=%d LpA=%s sources=%d missing=%d blocked=%d clamped_near=%d voices=%d spatial_share=%.3f"),
-					It->IsPlaying() ? 1 : 0, Mix.bInRoom ? 1 : 0,
+				UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] playing=%d in_room=%d outdoor=%d plant=%d LpA=%s sources=%d missing=%d blocked=%d clamped_near=%d voices=%d spatial_share=%.3f"),
+					It->IsPlaying() ? 1 : 0, Mix.bInRoom ? 1 : 0, Mix.bOutdoor ? 1 : 0, Mix.bPlantRunning ? 1 : 0,
 					Mix.TotalDb.IsSet() ? *FString::Printf(TEXT("%.2f dBA"), *Mix.TotalDb) : TEXT("-"),
 					Mix.Sources, Mix.MissingSources, Mix.BlockedDirectSources, Mix.ClampedNearSources, Mix.Voices.Num(),
 					Mix.TotalPa2 > 0.0 ? Mix.SpatialPa2 / Mix.TotalPa2 : 0.0);
@@ -240,9 +243,12 @@ namespace
 				{
 					double Db = 0.0;
 					VrgNoise::TryLinearToDb(Voice.MeanSquarePa2, VrgNoise::EQuantity::SoundPressure, Db);
-					UE_LOG(LogTemp, Display, TEXT("[NoiseAudio]   %s kind=%d group=%d %.2f dBA at (%.2f, %.2f, %.2f) m"),
-						Voice.bSpatial ? TEXT("dir") : TEXT("bed"), int32(Voice.Kind), Voice.Group, Db,
-						Voice.PositionM.X, Voice.PositionM.Y, Voice.PositionM.Z);
+					static const TCHAR* Names[] = {TEXT("server-fan"), TEXT("crah"), TEXT("cdu"), TEXT("drycooler")};
+					VrgNoise::FNoiseVoiceSynth Probe;
+					Probe.Init(Voice.Sound, 48000.0, 1);
+					UE_LOG(LogTemp, Display, TEXT("[NoiseAudio]   %s %s group=%d %.2f dBA speed=%.2f tone=%.0f Hz at (%.2f, %.2f, %.2f) m"),
+						Voice.bSpatial ? TEXT("dir") : TEXT("bed"), Names[FMath::Clamp(int32(Voice.Sound), 0, 3)], Voice.Group, Db,
+						Voice.SpeedRatio, Probe.ToneHz(0, Voice.SpeedRatio), Voice.PositionM.X, Voice.PositionM.Y, Voice.PositionM.Z);
 				}
 			}
 		}));

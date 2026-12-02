@@ -297,12 +297,18 @@ void ADataCenterSimulationActor::IndoorNoiseAfterStep()
 			if (Room)
 			{
 				const auto& Network = Room->GetNetwork();
+				SpeedRatio = 0.0;
 				for (const int32 Pump : Binding.Pumps)
-					bRunning |= Network.IsPumpPowered(Pump) && Network.GetPumpSpeedRatio(Pump) > 0.0;
+					if (Network.IsPumpPowered(Pump) && Network.GetPumpSpeedRatio(Pump) > 0.0)
+					{
+						bRunning = true;
+						SpeedRatio = FMath::Max(SpeedRatio, Network.GetPumpSpeedRatio(Pump));
+					}
 			}
 			break;
 		}
 		Source.Power = Evaluate(Binding.Profile, bRunning, SpeedRatio);
+		Source.SpeedRatio = bRunning ? SpeedRatio : 0.0;
 		if (Source.Kind == EIndoorSourceKind::Cdu && bRunning && IndoorCduRating.IsSet())
 		{
 			Source.Power.State = ELevelState::Known;
@@ -353,8 +359,9 @@ bool ADataCenterSimulationActor::EvaluateNoiseListener(const FVector& PositionM,
 	Out = FListenerMix();
 	if (!bIndoorNoisePrepared || !AirField || IndoorNoiseGeometry.CellZone.IsEmpty() || PositionM.ContainsNaN()) return false;
 	const FUniformAirGrid& Grid = AirField->GetSolver().GetGrid();
+	if (!GetAirDomainBoundsM().IsInsideOrOn(PositionM)) return EvaluateOutdoorListener(PositionM, MaxSpatialVoices, Out);
 	const int32 Zone = IndoorNoiseGeometry.ZoneAt(Grid, PositionM);
-	if (Zone == INDEX_NONE) return true;   // outside the room or inside equipment: no indoor field
+	if (Zone == INDEX_NONE) return true;   // inside equipment or a wall: no field
 	Out.bInRoom = true;
 
 	// Line of sight is re-traced only when the listener changes cell or the sources were rebuilt.
@@ -388,7 +395,8 @@ bool ADataCenterSimulationActor::EvaluateNoiseListener(const FVector& PositionM,
 		FListenerPath& Path = Paths.AddDefaulted_GetRef();
 		const int32 Unit = Source.Kind == EIndoorSourceKind::Rack || Source.Kind == EIndoorSourceKind::Spine ? IndoorSourceBindings[S].Index : S;
 		Path.Group = int32(Source.Kind) * 1000000 + Unit;
-		Path.Kind = Source.Kind;
+		Path.Sound = ListenerSoundOf(Source.Kind);
+		Path.SpeedRatio = Source.SpeedRatio;
 		Path.PositionM = Source.PositionM;
 		if (*Diffuse > 0.0) Path.DiffusePa2 = ToPa2(*Power.Db + 10.0 * std::log10(*Diffuse));
 		if (ListenerCacheDirect[S])
