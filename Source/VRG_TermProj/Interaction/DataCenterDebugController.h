@@ -12,6 +12,7 @@
 #include "Actors/PlantEquipmentActor.h"
 #include "Interaction/VrgCrahLifecycle.h"
 #include "Simulation/Air/RoomAirDomain.h"
+#include "Interaction/FaultInteractor.h"
 #include "DataCenterDebugController.generated.h"
 
 class ARackThermalActor;
@@ -64,6 +65,15 @@ public:
 	ADataCenterDebugController();
 	// 2026-11-24 UI demo: current leak tool step for the new HUD (0 off).
 	int32 GetLeakToolMode() const { return LeakToolMode; }
+	// 2026-12-02 fault interaction (simulation mode, new UI): the menu for what the crosshair aims at, and the last result.
+	const VrgFault::FMenu& GetFaultMenu() const { return Fault.Menu; }
+	const FFaultTargetRef& GetFaultTarget() const { return Fault.Target; }
+	FString GetFaultToast() const;
+	bool IsFaultInteractionActive() const;
+	// Console / tests: move, change and apply like the keys.
+	void FaultMove(int32 Delta);
+	void FaultChange(int32 Delta);
+	bool FaultApply();
 	// 2026-11-28 theme demo captures (no mouse): select the first Count racks in layout mode (vrg.Ui.DemoSelect).
 	int32 DemoSelectRacks(int32 Count);
 
@@ -419,6 +429,16 @@ private:
 	// (ear height, the finest spacing within the 256-point limit) and removes that map again when turned off.
 	void OnToggleNoiseView();
 	bool bAutoNoiseMap = false;
+	// 2026-12-02 fault interaction: up/down pick, left/right value, Space applies (simulation mode only).
+	FFaultInteractor Fault;
+	FString FaultToastText;
+	double FaultToastUntilS = -1.0;
+	void UpdateFaultInteraction();
+	void OnFaultUp() { FaultMove(-1); }
+	void OnFaultDown() { FaultMove(1); }
+	void OnFaultLeft() { FaultChange(-1); }
+	void OnFaultRight() { FaultChange(1); }
+	void OnFaultApply() { FaultApply(); }
 	int32 LastUiTheme = -1;   // the palette is rebuilt when vrg.Ui.Theme changes
 	UPROPERTY(Transient) TObjectPtr<URoomSettingsWidget> RoomSettingsWidget;
 	bool bRoomSettingsOpen = false;

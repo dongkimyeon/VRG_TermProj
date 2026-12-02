@@ -32,6 +32,9 @@ private:
 	// 2026-12-01: screen areas the 3D labels must leave free (the noise callout), filled before the labels are laid out.
 	TArray<FBox2D> LabelReserved;
 	void DrawMarquee();
+	// 2026-12-02 fault interaction menu next to the crosshair (DataCenterFaultHudV2.cpp, new UI, simulation mode).
+	void DrawFaultMenuV2();
+	bool FaultMenuRect(float S, FBox2D& Out) const;
 	TSharedPtr<FVrgHudV2State> V2;
 	TArray<FBox2D> PanelRects;   // panels drawn this frame, viewport pixels (display only)
 };

@@ -279,6 +279,8 @@ void ADataCenterLayoutHud::DrawHUD()
 				LabelReserved.Add(FBox2D(NV.SelectedScreen - FVector2D(10.f * S, 10.f * S), NV.SelectedScreen + FVector2D(10.f * S, 10.f * S)));
 				LabelReserved.Add(FBox2D(FVector2D(NV.SelectedScreen.X - 2.f * S, Chip.Max.Y), FVector2D(NV.SelectedScreen.X + 2.f * S, NV.SelectedScreen.Y)));
 			}
+			FBox2D FaultBox;   // 2026-12-02: the fault menu keeps its place too
+			if (FaultMenuRect(S, FaultBox)) LabelReserved.Add(FaultBox.ExpandBy(FVector2D(4.f * S, 4.f * S)));
 		}
 		DrawTemperatureLabels();
 		const float LeakLeft = 16.f * S + 288.f * S + 12.f * S;
@@ -287,6 +289,7 @@ void ADataCenterLayoutHud::DrawHUD()
 		const float AirH = DrawAirLegendV2(LegendMargin);
 		DrawNoiseV2(LegendMargin + (AirH > 0.f ? AirH + 10.f * S : 0.f));   // 2026-11-28: noise in the new look
 		DrawHudV2();
+		DrawFaultMenuV2();
 		DrawMarquee();
 		return;
 	}
