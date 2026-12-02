@@ -99,6 +99,11 @@ void ADataCenterSimulationActor::ResetIndoorNoiseRun()
 	IndoorSources.Reset();
 	IndoorNoiseZones.Reset();
 	IndoorReceiverPaths.Reset();
+	IndoorNoiseGeometry = FIndoorGeometry();
+	IndoorZoneDiffuse[0].Reset();
+	IndoorZoneDiffuse[1].Reset();
+	ListenerCacheSources = -1;
+	ListenerCacheDirect.Reset();
 	bIndoorNoisePrepared = false;
 	NextIndoorNoiseSampleS = 0.0;
 }
@@ -115,7 +120,8 @@ void ADataCenterSimulationActor::BuildIndoorNoise()
 	{
 		if (!SampleIndoorMap(RoomM, *IndoorNoiseMapSpacingM, IndoorNoiseHeightM, Points)) return;
 	}
-	else Points.Add(FVector(*IndoorNoisePositionM, OriginM.Z + IndoorNoiseHeightM));
+	else if (IndoorNoisePositionM.IsSet()) Points.Add(FVector(*IndoorNoisePositionM, OriginM.Z + IndoorNoiseHeightM));
+	// No receiver at all is the listening-only build (2026-12-02): sources and geometry, no receiver paths.
 
 	FIndoorGeometry Geometry;
 	Geometry.Build(Grid, OriginM, SolidOwner, Racks.Num() + Spines.Num() + CrahPlacements.Num());
@@ -226,6 +232,8 @@ void ADataCenterSimulationActor::BuildIndoorNoise()
 		Broadband.Add(IndoorDiffuseGain(Zone, IndoorNoiseAbsorption));
 		Octave.Add(IndoorDiffuseGain(Zone, IndoorNoiseAbsorption, &CrahProxy()));
 	}
+	IndoorZoneDiffuse[0] = Broadband;
+	IndoorZoneDiffuse[1] = Octave;
 	for (const auto& Receiver : IndoorReceivers)
 		for (int32 I = 0; I < IndoorSources.Num(); ++I)
 		{
@@ -243,16 +251,18 @@ void ADataCenterSimulationActor::BuildIndoorNoise()
 			Path.bZero = Gain == 0.0;
 			if (Gain > 0.0 && FMath::IsFinite(Gain)) Path.TransferDb = 10.0 * std::log10(Gain);
 		}
+	IndoorNoiseGeometry = MoveTemp(Geometry);
 }
 
 void ADataCenterSimulationActor::IndoorNoiseAfterStep()
 {
-	if (!IndoorNoisePositionM.IsSet()) return;
+	if (!IndoorNoisePositionM.IsSet() && !bNoiseListenerWanted) return;
 	const double NowS = Clock.GetSimTimeS();
 	if (NowS + 1e-9 < NextIndoorNoiseSampleS) return;
 	NextIndoorNoiseSampleS = NowS + IndoorSampleIntervalS;
 	if (!bIndoorNoisePrepared) BuildIndoorNoise();
-	if (IndoorReceivers.IsEmpty()) return;
+	// Listening keeps the source powers current even without receivers (2026-12-02); receivers behave as before.
+	if (IndoorReceivers.IsEmpty() && !bNoiseListenerWanted) return;
 
 	const auto& Units = Bridge.GetCrahUnits();
 	int32 Unlocated = 0;
@@ -305,6 +315,8 @@ void ADataCenterSimulationActor::IndoorNoiseAfterStep()
 		if (bRunning && Source.Zone == INDEX_NONE) ++Unlocated;
 	}
 
+	if (IndoorReceivers.IsEmpty()) return;   // listening only: no receiver snapshot
+
 	TArray<FLevel> Contributions;
 	Contributions.Reserve(IndoorSources.Num());
 	for (int32 R = 0; R < IndoorReceivers.Num(); ++R)
@@ -334,6 +346,67 @@ void ADataCenterSimulationActor::IndoorNoiseAfterStep()
 	IndoorNoiseSnapshot->Receivers = IndoorReceivers;
 	IndoorNoiseSnapshot->Zones = IndoorNoiseZones;
 	IndoorNoiseSnapshot->UnlocatedRunningSources = Unlocated;
+}
+
+bool ADataCenterSimulationActor::EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, FListenerMix& Out) const
+{
+	Out = FListenerMix();
+	if (!bIndoorNoisePrepared || !AirField || IndoorNoiseGeometry.CellZone.IsEmpty() || PositionM.ContainsNaN()) return false;
+	const FUniformAirGrid& Grid = AirField->GetSolver().GetGrid();
+	const int32 Zone = IndoorNoiseGeometry.ZoneAt(Grid, PositionM);
+	if (Zone == INDEX_NONE) return true;   // outside the room or inside equipment: no indoor field
+	Out.bInRoom = true;
+
+	// Line of sight is re-traced only when the listener changes cell or the sources were rebuilt.
+	const FVector InCells = (PositionM - IndoorNoiseGeometry.OriginM) / Grid.GetCellSizeM();
+	const FIntVector Cell(FMath::FloorToInt32(InCells.X), FMath::FloorToInt32(InCells.Y), FMath::FloorToInt32(InCells.Z));
+	if (Cell != ListenerCacheCell || ListenerCacheSources != IndoorSources.Num())
+	{
+		ListenerCacheCell = Cell;
+		ListenerCacheSources = IndoorSources.Num();
+		ListenerCacheDirect.SetNumZeroed(IndoorSources.Num());
+		for (int32 S = 0; S < IndoorSources.Num(); ++S)
+			ListenerCacheDirect[S] = IndoorSources[S].Zone == Zone && IndoorNoiseGeometry.HasDirectPath(Grid, IndoorSources[S].PositionM, PositionM);
+	}
+
+	TArray<FListenerPath> Paths;
+	Paths.Reserve(IndoorSources.Num());
+	const auto ToPa2 = [](double Db) { double Pa2 = 0.0; return TryDbToLinear(Db, EQuantity::SoundPressure, Pa2) ? Pa2 : 0.0; };
+	for (int32 S = 0; S < IndoorSources.Num(); ++S)
+	{
+		const FIndoorSourceLevel& Source = IndoorSources[S];
+		const FLevel& Power = Source.Power;
+		if (Source.Zone != Zone || Power.State == ELevelState::Silent) continue;
+		if (!ListenerCacheDirect[S]) ++Out.BlockedDirectSources;   // counted like an N4 receiver: any non-silent source
+		const int32 DiffuseSet = Source.Kind == EIndoorSourceKind::Crah ? 1 : 0;
+		const TOptional<double> Diffuse = IndoorZoneDiffuse[DiffuseSet].IsValidIndex(Zone) ? IndoorZoneDiffuse[DiffuseSet][Zone] : TOptional<double>();
+		if (!Power.Db.IsSet() || !Diffuse.IsSet() || Power.Quantity != EQuantity::SoundPower || Power.Weighting != EWeighting::A)
+		{
+			++Out.MissingSources;
+			continue;
+		}
+		FListenerPath& Path = Paths.AddDefaulted_GetRef();
+		const int32 Unit = Source.Kind == EIndoorSourceKind::Rack || Source.Kind == EIndoorSourceKind::Spine ? IndoorSourceBindings[S].Index : S;
+		Path.Group = int32(Source.Kind) * 1000000 + Unit;
+		Path.Kind = Source.Kind;
+		Path.PositionM = Source.PositionM;
+		if (*Diffuse > 0.0) Path.DiffusePa2 = ToPa2(*Power.Db + 10.0 * std::log10(*Diffuse));
+		if (ListenerCacheDirect[S])
+		{
+			double DistanceM = FVector::Distance(Source.PositionM, PositionM);
+			if (DistanceM < IndoorSourceBindings[S].MinDistanceM) { DistanceM = IndoorSourceBindings[S].MinDistanceM; ++Out.ClampedNearSources; }
+			Path.DirectPa2 = ToPa2(*Power.Db + 10.0 * std::log10(IndoorDirectGain(DistanceM)));
+		}
+		++Out.Sources;
+	}
+	FListenerMix Mixed = MixListener(Paths, MaxSpatialVoices);
+	Mixed.bInRoom = true;
+	Mixed.Sources = Out.Sources;
+	Mixed.MissingSources = Out.MissingSources;
+	Mixed.BlockedDirectSources = Out.BlockedDirectSources;
+	Mixed.ClampedNearSources = Out.ClampedNearSources;
+	Out = MoveTemp(Mixed);
+	return true;
 }
 
 namespace

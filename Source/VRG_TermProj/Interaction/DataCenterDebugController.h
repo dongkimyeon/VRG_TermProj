@@ -418,6 +418,8 @@ private:
 	// 2026-11-28 N (simulation mode): noise view on/off (vrg.Noise.Show). With no receivers set it lays an indoor map
 	// (ear height, the finest spacing within the 256-point limit) and removes that map again when turned off.
 	void OnToggleNoiseView();
+	// 2026-12-02 M (simulation mode): noise listening on/off (vrg.Noise.Audio), played by AVrgNoiseAudioActor.
+	void OnToggleNoiseAudio();
 	bool bAutoNoiseMap = false;
 	int32 LastUiTheme = -1;   // the palette is rebuilt when vrg.Ui.Theme changes
 	UPROPERTY(Transient) TObjectPtr<URoomSettingsWidget> RoomSettingsWidget;

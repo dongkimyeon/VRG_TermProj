@@ -23,6 +23,7 @@
 #include "CanvasItem.h"
 #include "TextureResource.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
@@ -557,6 +558,8 @@ void ADataCenterLayoutHud::DrawHudV2()
 			struct FTool { FString Key, Label, Value; bool bActive; };
 			const int32 LeakMode = Controller->GetLeakToolMode();
 			const double Req = ADataCenterSimulationActor::GetRequestedSimSpeed();
+			const IConsoleVariable* AudioVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vrg.Noise.Audio"));
+			const bool bAudio = AudioVar && AudioVar->GetInt() != 0;
 			const TArray<FTool> Tools = {
 				{ TEXT("L"), TEXT("누수 도구"), LeakToolText(LeakMode), LeakMode != 0 },
 				{ TEXT("V"), TEXT("공기 보기"), AirFlowView::Name(Sim->GetAirView()), Sim->GetAirView() != EAirView::Volume },
@@ -564,6 +567,7 @@ void ADataCenterLayoutHud::DrawHudV2()
 				{ TEXT("T"), TEXT("유닛 탈착"), TEXT(""), false },
 				{ TEXT("R"), TEXT("처음부터"), TEXT(""), false },
 				{ TEXT("N"), TEXT("소음"), Noise.bShow ? TEXT("켬") : TEXT("끔"), Noise.bShow },
+				{ TEXT("M"), TEXT("소리"), bAudio ? TEXT("켬") : TEXT("끔"), bAudio },
 				{ TEXT("Enter"), TEXT("배치 모드"), TEXT(""), false },
 			};
 			const float Th = 48.f * S, Gp = 10.f * S;

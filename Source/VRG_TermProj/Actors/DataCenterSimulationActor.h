@@ -27,6 +27,7 @@
 #include "Interaction/VrgLayoutFile.h"
 #include "Simulation/Acoustics/NoiseOutdoorPropagation.h"
 #include "Simulation/Acoustics/NoiseIndoor.h"
+#include "Simulation/Acoustics/NoiseListener.h"
 #include "Simulation/Acoustics/NoiseLayout.h"
 #include "Simulation/Acoustics/NoiseMonitoring.h"
 #include "DataCenterSimulationActor.generated.h"
@@ -392,6 +393,13 @@ public:
 	bool SetIndoorNoiseAbsorption(const VrgNoise::FIndoorAbsorption& Absorption);
 	bool SetIndoorNoiseCduRating(TOptional<double> WholeUnitLwA);
 	const TOptional<VrgNoise::FIndoorSnapshot>& GetIndoorNoiseSnapshot() const { return IndoorNoiseSnapshot; }
+	// 2026-12-02 noise listening (playback only): keep the N4 source powers updating without any receiver, and split
+	// the LpA at one listener point [m] into spatial voices and a reverberant bed (VrgNoise::MixListener). Same paths
+	// as an N4 receiver at that point, except that a source closer than its point-source radius is clamped to that
+	// radius instead of left out (counted in ClampedNearSources). False until the indoor model has been built.
+	void SetNoiseListenerActive(bool bActive) { bNoiseListenerWanted = bActive; }
+	bool IsNoiseListenerActive() const { return bNoiseListenerWanted; }
+	bool EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const;
 	VrgNoise::FNoiseLayout CaptureNoiseLayout() const;
 	void ApplyNoiseLayout(const VrgNoise::FNoiseLayout& ValidatedSettings);
 	const VrgNoise::FNoiseReceiverGroup& GetNoiseReceiverGroup(VrgNoise::EReceiverSet Set) const { return NoiseReceiverGroups[int32(Set)]; }
@@ -1059,6 +1067,13 @@ private:
 	TArray<VrgNoise::FIndoorReceiverLevel> IndoorReceivers;
 	TArray<FIndoorSourceBinding> IndoorSourceBindings;
 	TArray<FIndoorReceiverPath> IndoorReceiverPaths;
+	// Noise listening (2026-12-02): geometry and per-zone diffuse gains kept from the build; [0] broadband, [1] CRAH octave.
+	bool bNoiseListenerWanted = false;
+	VrgNoise::FIndoorGeometry IndoorNoiseGeometry;
+	TArray<TOptional<double>> IndoorZoneDiffuse[2];
+	mutable FIntVector ListenerCacheCell = FIntVector(-1);
+	mutable int32 ListenerCacheSources = -1;
+	mutable TArray<uint8> ListenerCacheDirect;
 
 	TArray<int32> CduGroupRows;   // S8 F5: room row of every CDU group (its pump feeds the group's coolant)
 	// CDU secondary supply temperature control (2026-11-03, Tools/실사양정합_계획.md P3), one entry per CDU group:

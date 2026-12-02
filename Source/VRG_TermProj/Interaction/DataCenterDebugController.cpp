@@ -24,6 +24,7 @@
 #include "Actors/LayoutBarrierActor.h"
 #include "Actors/PlantEquipmentActor.h"
 #include "Visualization/GjRackLayout.h"
+#include "Visualization/NoiseAudio.h"
 #include "Simulation/Core/SimUnits.h"
 #include "Simulation/Thermal/RackThermalModel.h"
 
@@ -198,6 +199,16 @@ void ADataCenterDebugController::BeginPlay()
 	ApplyHeatKnobs();
 	ApplyPumpSpeedKnob();
 	ApplyRadiatorKnob();
+
+	// 2026-12-02 noise listening: one player per game world with an audio device. Unattended runs (tests, captures)
+	// stay silent; vrg.Noise.Audio switches playback.
+	UWorld* World = GetWorld();
+	if (World && World->IsGameWorld() && !FApp::IsUnattended() && World->GetAudioDeviceRaw() && IsLocalController())
+	{
+		bool bExists = false;
+		for (TActorIterator<AVrgNoiseAudioActor> It(World); It; ++It) { bExists = true; break; }
+		if (!bExists) World->SpawnActor<AVrgNoiseAudioActor>();
+	}
 }
 
 void ADataCenterDebugController::FindTargetActors()
@@ -385,6 +396,7 @@ void ADataCenterDebugController::SetupInputComponent()
 		{ TEXT("UiThemeB"), EKeys::F2, &ADataCenterDebugController::OnThemeB },
 		{ TEXT("UiThemeC"), EKeys::F3, &ADataCenterDebugController::OnThemeC },
 		{ TEXT("NoiseView"), EKeys::N, &ADataCenterDebugController::OnToggleNoiseView },    // 2026-11-28 noise view
+		{ TEXT("NoiseAudio"), EKeys::M, &ADataCenterDebugController::OnToggleNoiseAudio },  // 2026-12-02 noise listening
 	};
 
 	for (const FBinding& Binding : Bindings)
@@ -3542,6 +3554,17 @@ void ADataCenterDebugController::OnToggleNoiseView()
 	UE_LOG(LogTemp, Display, TEXT("[Noise] N: 소음 보기 %s"), bOn ? TEXT("켬") : TEXT("끔"));
 }
 
+void ADataCenterDebugController::OnToggleNoiseAudio()
+{
+	ADataCenterSimulationActor* Sim = FindSimActor();
+	if (IsLayoutMode() || !Sim || Sim->GetSimMode() != ESimMode::Simulation || !IsCameraInputAvailable()) return;
+	IConsoleVariable* Audio = IConsoleManager::Get().FindConsoleVariable(TEXT("vrg.Noise.Audio"));
+	if (!Audio) return;
+	const bool bOn = Audio->GetInt() == 0;
+	Audio->Set(bOn ? 1 : 0, ECVF_SetByConsole);
+	UE_LOG(LogTemp, Display, TEXT("[Noise] M: 소음 소리 %s"), bOn ? TEXT("켬") : TEXT("끔"));
+}
+
 void ADataCenterDebugController::SelectUiTheme(int32 Theme)
 {
 	if (bRoomSettingsOpen) return;   // the dialog keeps the look it was built with
@@ -3840,6 +3863,7 @@ void ADataCenterDebugController::GetHelpLines(TArray<FString>& Out) const
 		TEXT("[보기] V 공기 표시: 온도 볼륨 → 유선(속도) → 유선(온도) → 유선+볼륨 → 평면(위에서) → 화살표"),
 		TEXT("[시간·시연] [ / ] 배속 0.5·1·2·4배 · 콘솔 vrg.Demo leak | leakprotect | pump | flood | valve | heatwave | clear"),
 		TEXT("[소음] N 소음 보기 켜기·끄기(수신점이 없으면 실내 지도 자동) · 화면 가운데 점의 LpA·LAeq · 콘솔 vrg.Noise.*"),
+		TEXT("[소리] M 카메라 위치 소음 소리 켜기·끄기(계산 LpA로 크기, 가까운 장비는 방향 있게) · vrg.Noise.Audio.RefDb·GainDb·Status"),
 		TEXT("[화면] F1 테마 A 기본 · F2 테마 B 관제실 앰버 · F3 테마 C 라이트"),
 	};
 	if (bLayout) for (const TCHAR* Text : LayoutLines) Out.Add(Text);

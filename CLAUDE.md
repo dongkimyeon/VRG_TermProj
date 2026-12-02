@@ -6,7 +6,9 @@ UE 5.8 / C++ / 가상현실게임 텀프로젝트. 이 파일은 팀이 합의�
 날짜별 상세 작업 기록은 2026-10-15에 `docs/기록/`으로 옮겼다(아래 "문서 지도"). 이 파일에는 새 절을 길게 쌓지 말고,
 작업 기록은 해당 주제 파일에, 오차 기준은 `docs/오차기준.md`에, 이 파일에는 상태 요약과 규칙만 갱신한다.
 
-## 현재 상태 (2026-12-01)
+## 현재 상태 (2026-12-02)
+
+2026-12-02 소음 청취(사용자: "카메라 위치에서 공간음향으로 들리게", main): 시뮬레이션 모드에서 카메라 위치의 N4 실내 LpA를 실제 소리로 낸다(`M` / `vrg.Noise.Audio`, 기본 켬). 크기는 계산값(청취점 = 같은 점 N4 수신점, 차 1.4e-14 dB), 가까운 캐비닛·장비 8개는 방향 있는 소리, 나머지·잔향은 바탕 소리, 엔진 거리 감쇠 끔. 재생 크기는 상대값만(`RefDb` 100 dBA → -12 dBFS), 음색은 추정. 실외 마당(N3)은 다음. Noise+Interaction+Web 148건·Editor·Game 빌드, 귀로 듣는 확인은 사용자. `docs/기록/10_소음.md` 같은 날 절.
 
 2026-12-01 웹 표 이름·소음 말풍선(사용자): 웹 대시보드의 감지기·대상·보호 원인·랙 탭 이름을 게임 HUD와 같은 "랙 #n"·"스파인 #n"(대시보드 랙 순서, 랙·스파인 따로)으로, 감지기는 "랙 #1 · 트레이 0 · 냉각판", 배관 로프는 "계측 지점 #567", 보호 표 랙 열은 #n·없음은 "-"(페이지 스크립트만, 서버·리포트 값 불변). 새 UI에서 소음 말풍선 자리를 먼저 잡고 겹치는 3D 라벨은 생략. Interaction+Noise+Web 145건·Editor·Game 빌드, 창 없는 캡처로 AI 화면 확인. 웹 테마 맞춤은 하지 않기로(사용자).
 
@@ -197,10 +199,10 @@ L_Test32랙·스파인2·CRAH8·33210셀/h0.25m/dt0.02s,200스텝 예열/20s cap
   `R` 90° 회전(벽 하나 선택 시 크기 기즈모), `W/E/R/Space` 벽 기즈모, `F` 선택 보기, `Delete`, `Ctrl+D` 복제,
   `Ctrl+Z/Y`, `G/T` 시선 잡기·회전(보조), `C` 컨테인먼트 순환, `Esc` 취소. 팔레트 버튼으로 장비·방 설정·천장 편집.
 - **시뮬레이션 모드:** `1/2` CPU 발열, `3/4` GPU 발열, `5/6` CDU 펌프 차압 설정 배율(회전수비 r에 해당, 설정 × r²), `7/8` 라디에이터 UA(랙별 라디에이터 모드에서만),
-  `9/0` 부하율, `T` 바라보는 유닛 하나 뽑기/꽂기(2026-11-17 E에서 변경: E는 카메라 상승 키와 겹침), `R` 현재 배치로 t=0 재시작, `L` 누수 도구(외부5/30mm·내부1/3mm → 파단 → 수리 → 끔, `B` 내부 종류 순환, 클릭 적용, 도구 중 `T` 탈착 차단·`Esc` 끔), `V` 공기 보기 순환(온도 볼륨 → 유선 속도 → 유선 온도 → 유선+볼륨 → 평면 → 화살표), `[` `]` 배속 0.5·1·2·4배(2026-11-12), `N` 소음 보기(2026-11-28). 발열 손잡이는 각 부품 기본값에 배율로 적용한다.
+  `9/0` 부하율, `T` 바라보는 유닛 하나 뽑기/꽂기(2026-11-17 E에서 변경: E는 카메라 상승 키와 겹침), `R` 현재 배치로 t=0 재시작, `L` 누수 도구(외부5/30mm·내부1/3mm → 파단 → 수리 → 끔, `B` 내부 종류 순환, 클릭 적용, 도구 중 `T` 탈착 차단·`Esc` 끔), `V` 공기 보기 순환(온도 볼륨 → 유선 속도 → 유선 온도 → 유선+볼륨 → 평면 → 화살표), `[` `]` 배속 0.5·1·2·4배(2026-11-12), `N` 소음 보기(2026-11-28), `M` 소음 소리(2026-12-02). 발열 손잡이는 각 부품 기본값에 배율로 적용한다.
 - **주요 콘솔:** `vrg.Air.RunSteps <N>`, `vrg.Air.CellSize <h> 0.25`, `vrg.Air.Gpu -1|0|1`, `vrg.Air.Turbulence`, `vrg.Sim.CrahLayout 0|1|2`,
   `vrg.Sim.Containment 0|1|2`, `vrg.Sim.CoolantRejection 0|1`, `vrg.Eval.Event/Report/ReportWhenDone/Compare`, `vrg.Layout.Save/Load`,
-  `vrg.Perf.Capture <초> [라벨] [quit]`, `vrg.Leak.Add/Size/Clear/Status/Sites/At/Repair/Direction/Recover`, `vrg.Sensors.Fault/FalseRate/ResetLeak`, `vrg.Water.Status/Show/CellM/Gpu/Impact`, `vrg.Web.Enable/Port/AutoOpen`, `vrg.Layout.CellSnap/Grid`, `vrg.Air.FitWorldAligned`, `vrg.Sim.Speed`, `vrg.Demo`, `vrg.Ui.Style/Panels/Theme/Help/DemoSelect`, `vrg.Room.Settings`, `vrg.Noise.Show/IndoorMap/IndoorProbe/Probe/Boundary/Status`, `vrg.Leak.Makeup`, `vrg.Leak.AutoIsolate`, `vrg.Air.View/PlanHeight`, `vrg.Valve`(이벤트 `valve`·`leak`·`leakat`), `vrg.Cdu.PumpFault/PumpRepair <줄>`, `vrg.Plant.Enable/Topology/Ambient/Fault/Show`(이벤트 `ambient`·`plant`), `vrg.Pipes.Temperature`, `vrg.Sensors.PipeIntervalM`, `vrg.Hud.Temps/TempsRange`, `vrg.Cam <x y z m> <피치> <요>`, `vrg.Room.Shell`, `vrg.Patch.Map`, `vrg.Web.Enable`, `vrg.Hud.Debug`.
+  `vrg.Perf.Capture <초> [라벨] [quit]`, `vrg.Leak.Add/Size/Clear/Status/Sites/At/Repair/Direction/Recover`, `vrg.Sensors.Fault/FalseRate/ResetLeak`, `vrg.Water.Status/Show/CellM/Gpu/Impact`, `vrg.Web.Enable/Port/AutoOpen`, `vrg.Layout.CellSnap/Grid`, `vrg.Air.FitWorldAligned`, `vrg.Sim.Speed`, `vrg.Demo`, `vrg.Ui.Style/Panels/Theme/Help/DemoSelect`, `vrg.Room.Settings`, `vrg.Noise.Show/IndoorMap/IndoorProbe/Probe/Boundary/Status`, `vrg.Noise.Audio/Audio.RefDb/Audio.GainDb/Audio.Voices/Audio.Status`, `vrg.Leak.Makeup`, `vrg.Leak.AutoIsolate`, `vrg.Air.View/PlanHeight`, `vrg.Valve`(이벤트 `valve`·`leak`·`leakat`), `vrg.Cdu.PumpFault/PumpRepair <줄>`, `vrg.Plant.Enable/Topology/Ambient/Fault/Show`(이벤트 `ambient`·`plant`), `vrg.Pipes.Temperature`, `vrg.Sensors.PipeIntervalM`, `vrg.Hud.Temps/TempsRange`, `vrg.Cam <x y z m> <피치> <요>`, `vrg.Room.Shell`, `vrg.Patch.Map`, `vrg.Web.Enable`, `vrg.Hud.Debug`.
   `-ExecCmds`로 여러 명령을 줄 때는 **쉼표**로 나눈다.
 
 화면에는 단축키 안내와 시뮬레이션 모드 계측 라벨(캐비닛 최고 부품, 흡기 센서·냉각수, 배관 지점 유량·수온, 설비 장비 값, 누수 경보; `vrg.Hud.Temps 0|1`·`vrg.Hud.TempsRange <m>`, 2026-10-22 사용자 요청)만 둔다.
