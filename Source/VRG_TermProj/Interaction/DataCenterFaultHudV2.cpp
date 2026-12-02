@@ -9,7 +9,7 @@ using namespace VrgUi::Theme;
 
 namespace
 {
-	constexpr float MenuW = 340.f, HeadH = 52.f, RowH = 27.f, NoteH = 20.f, FootH = 30.f, Gap = 46.f;
+	constexpr float MenuW = 340.f, HeadH = 52.f, RowH = 27.f, NoteH = 20.f, FootH = 30.f, MenuGap = 46.f;
 
 	float MenuHeight(const VrgFault::FMenu& M)
 	{
@@ -24,7 +24,7 @@ bool ADataCenterLayoutHud::FaultMenuRect(float S, FBox2D& Out) const
 	const auto* C = Cast<ADataCenterDebugController>(GetOwningPlayerController());
 	if (!Canvas || !C || !C->IsFaultInteractionActive() || C->GetFaultMenu().IsEmpty()) return false;
 	const float W = MenuW * S, H = MenuHeight(C->GetFaultMenu()) * S;
-	const float X = .5f * Canvas->ClipX + Gap * S;
+	const float X = .5f * Canvas->ClipX + MenuGap * S;
 	const float Y = FMath::Clamp(.5f * Canvas->ClipY - .35f * H, VrgUi::BarBottom(S) + 10.f * S, FMath::Max(VrgUi::BarBottom(S) + 10.f * S, Canvas->ClipY - H - 80.f * S));
 	Out = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	return true;
@@ -118,7 +118,7 @@ void ADataCenterLayoutHud::DrawFaultMenuV2()
 	{
 		const bool bOk = Toast.StartsWith(TEXT("적용"));
 		const float Tw = FMath::Min(P.Measure(Toast, 10.5f, true).X + 28.f * S, Canvas->ClipX - 40.f * S);
-		const float Tx = bAim ? Cx + Gap * S : Cx - .5f * Tw, Th = 28.f * S;
+		const float Tx = bAim ? Cx + MenuGap * S : Cx - .5f * Tw, Th = 28.f * S;
 		P.Rect(Tx, ToastY, Tw, Th, VrgUi::Theme::Panel());
 		P.Frame(Tx, ToastY, Tw, Th, WithAlpha(bOk ? Teal() : Amber(), .8f));
 		P.Rect(Tx, ToastY, 3.f * S, Th, bOk ? Teal() : Amber());

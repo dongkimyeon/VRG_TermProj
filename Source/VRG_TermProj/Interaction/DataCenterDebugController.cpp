@@ -41,6 +41,7 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerInput.h"
 #include "EnhancedInputComponent.h"
+#include "GameFramework/DefaultPawn.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
@@ -3494,6 +3495,39 @@ bool ADataCenterDebugController::IsCameraInputAvailable() const
 	return !Viewport || !Viewport->ViewportConsole || Viewport->ViewportConsole->ConsoleState == NAME_None;
 }
 
+void ADataCenterDebugController::FilterPawnMenuKeys()
+{
+	APawn* P = GetPawn();
+	UInputComponent* In = P ? P->InputComponent.Get() : nullptr;
+	if (!In || FilteredPawnInput.Get() == In || !Cast<ADefaultPawn>(P)) return;
+	for (FInputAxisBinding& B : In->AxisBindings)
+	{
+		if (B.AxisName == TEXT("DefaultPawn_MoveForward")) B.AxisDelegate.BindDelegate(this, &ADataCenterDebugController::OnPawnMoveForward);
+		else if (B.AxisName == TEXT("DefaultPawn_TurnRate")) B.AxisDelegate.BindDelegate(this, &ADataCenterDebugController::OnPawnTurnRate);
+		else if (B.AxisName == TEXT("DefaultPawn_MoveUp")) B.AxisDelegate.BindDelegate(this, &ADataCenterDebugController::OnPawnMoveUp);
+	}
+	FilteredPawnInput = In;
+}
+
+void ADataCenterDebugController::OnPawnMoveForward(float Value)
+{
+	// The engine axis sums its keys (Up +1, Down -1); remove those so only W/S and the gamepad move.
+	Value -= (IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
+	if (ADefaultPawn* P = Cast<ADefaultPawn>(GetPawn())) P->MoveForward(Value);
+}
+
+void ADataCenterDebugController::OnPawnTurnRate(float Value)
+{
+	Value -= (IsInputKeyDown(EKeys::Right) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Left) ? 1.f : 0.f);
+	if (ADefaultPawn* P = Cast<ADefaultPawn>(GetPawn())) P->TurnAtRate(Value);
+}
+
+void ADataCenterDebugController::OnPawnMoveUp(float Value)
+{
+	Value -= IsInputKeyDown(EKeys::SpaceBar) ? 1.f : 0.f;
+	if (ADefaultPawn* P = Cast<ADefaultPawn>(GetPawn())) P->MoveUp_World(Value);
+}
+
 bool ADataCenterDebugController::IsFaultInteractionActive() const
 {
 	return !IsLayoutMode() && VrgUi::IsNewStyle() && LeakToolMode == 0 && !bRoomSettingsOpen && OpenPatchMaps == 0 && !bShowHelp;
@@ -3692,6 +3726,7 @@ void ADataCenterDebugController::PlayerTick(float DeltaTime)
 {
 	RefreshInteractionInputMode();
 	UpdateUiStyleWidgets();
+	FilterPawnMenuKeys();
 	Super::PlayerTick(DeltaTime);
 	// A focus/input-mode change can flush pressed keys without routing their release events here.
 	if (!IsInputKeyDown(EKeys::LeftControl)) bLayoutLeftControl = false;

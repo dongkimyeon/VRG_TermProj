@@ -12,6 +12,12 @@
 #include "Simulation/Core/SimUnits.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Interaction/DataCenterDebugController.h"
+#include "GameFramework/DefaultPawn.h"
+#include "GameFramework/PlayerInput.h"
+#include "Components/InputComponent.h"
+#include "InputKeyEventArgs.h"
+#include "Camera/PlayerCameraManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 using namespace VrgFault;
@@ -160,6 +166,58 @@ bool FVrgFaultInteractionApply::RunTest(const FString&)
 	TestEqual(TEXT("no CDU fault replayed"), Cdu->GetFailedPumps(), 0);
 	TestFalse(TEXT("no valve replayed"), Room->IsRackValveClosed(Rack));
 	Done();
+	return true;
+}
+// 2026-12-02 사용자: 메뉴를 고르려고 화살표를 누르면 카메라가 같이 움직였다(DefaultPawn 엔진 축: 위·아래 = 앞뒤, 좌·우 = 회전,
+// Space = 위로). 화살표·Space의 몫만 빠지고 W·E는 그대로인지 본다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVrgFaultMenuKeysKeepCamera, "VRG.Interaction.FaultMenuKeysKeepCamera",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+bool FVrgFaultMenuKeysKeepCamera::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Sim = World->SpawnActor<ADataCenterSimulationActor>(); Sim->bShowSummary = false;
+	auto* C = World->SpawnActor<ADataCenterDebugController>();
+	auto* Pawn = World->SpawnActor<ADefaultPawn>();
+	C->Possess(Pawn);
+	C->PlayerInput = NewObject<UPlayerInput>(C);
+	C->PlayerCameraManager = World->SpawnActor<APlayerCameraManager>();
+	C->PlayerCameraManager->InitializeFor(C);
+	C->bFrameEquipmentOnStart = false;
+	Sim->EnterSimulationMode();
+	C->RefreshInteractionInputMode();
+	if (!Pawn->InputComponent) { Pawn->InputComponent = NewObject<UInputComponent>(Pawn); Pawn->SetupPlayerInputComponent(Pawn->InputComponent); }
+	C->FilterPawnMenuKeys();   // what PlayerTick does first (the full tick needs a registered input stack)
+	TestFalse(TEXT("simulation lets the pawn move"), C->IsMoveInputIgnored());
+	auto Axis = [&](const TCHAR* Name, float V)
+	{
+		for (FInputAxisBinding& B : Pawn->InputComponent->AxisBindings) if (B.AxisName == Name) B.AxisDelegate.Execute(V);
+	};
+	auto Key = [&](FKey K, EInputEvent E)
+	{
+		C->PlayerInput->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, K, E, FPlatformTime::Cycles64()));
+		C->PlayerInput->ProcessInputStack(TArray<UInputComponent*>(), .016f, false);
+	};
+	auto Pending = [&]() { const FVector V = Pawn->GetPendingMovementInputVector(); Pawn->ConsumeMovementInputVector(); return V; };
+	Pending();
+	Key(EKeys::Up, IE_Pressed); Axis(TEXT("DefaultPawn_MoveForward"), 1.f);
+	TestTrue(TEXT("Up arrow alone: no forward move"), Pending().IsNearlyZero());
+	Key(EKeys::W, IE_Pressed); Axis(TEXT("DefaultPawn_MoveForward"), 2.f);
+	TestTrue(TEXT("W still moves while Up is held"), Pending().Size() > .5);
+	Key(EKeys::W, IE_Released); Key(EKeys::Up, IE_Released);
+	Key(EKeys::Down, IE_Pressed); Axis(TEXT("DefaultPawn_MoveForward"), -1.f);
+	TestTrue(TEXT("Down arrow alone: no backward move"), Pending().IsNearlyZero());
+	Key(EKeys::Down, IE_Released);
+	Key(EKeys::SpaceBar, IE_Pressed); Axis(TEXT("DefaultPawn_MoveUp"), 1.f);
+	TestTrue(TEXT("Space alone: no rise"), Pending().IsNearlyZero());
+	Key(EKeys::SpaceBar, IE_Released);
+	Axis(TEXT("DefaultPawn_MoveUp"), 1.f);
+	TestTrue(TEXT("E (same axis) still rises"), Pending().Z > .5);
+	Key(EKeys::Left, IE_Pressed);
+	const FRotator Before = C->RotationInput;
+	Axis(TEXT("DefaultPawn_TurnRate"), -1.f);
+	TestTrue(TEXT("Left arrow alone: no turn"), C->RotationInput.Equals(Before, 0));
+	Key(EKeys::Left, IE_Released);
+	Sim->EnterLayoutMode(); World->DestroyWorld(false);
 	return true;
 }
 #endif

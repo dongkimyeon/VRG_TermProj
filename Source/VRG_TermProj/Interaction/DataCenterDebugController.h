@@ -74,6 +74,8 @@ public:
 	void FaultMove(int32 Delta);
 	void FaultChange(int32 Delta);
 	bool FaultApply();
+	// Reroutes DefaultPawn's forward/turn/up axes so the arrows and Space only drive the fault menu (PlayerTick calls it).
+	void FilterPawnMenuKeys();
 	// 2026-11-28 theme demo captures (no mouse): select the first Count racks in layout mode (vrg.Ui.DemoSelect).
 	int32 DemoSelectRacks(int32 Count);
 
@@ -439,6 +441,13 @@ private:
 	void OnFaultLeft() { FaultChange(-1); }
 	void OnFaultRight() { FaultChange(1); }
 	void OnFaultApply() { FaultApply(); }
+	// 2026-12-02: the arrows and Space belong to the fault menu. DefaultPawn's engine-defined axes also read them
+	// (Up/Down = forward, Left/Right = turn, Space = up), so the pawn's three axis bindings are rerouted here and
+	// those keys' share is taken out. WASD, Q/E, C, mouse and gamepad keep working.
+	TWeakObjectPtr<class UInputComponent> FilteredPawnInput;
+	void OnPawnMoveForward(float Value);
+	void OnPawnTurnRate(float Value);
+	void OnPawnMoveUp(float Value);
 	int32 LastUiTheme = -1;   // the palette is rebuilt when vrg.Ui.Theme changes
 	UPROPERTY(Transient) TObjectPtr<URoomSettingsWidget> RoomSettingsWidget;
 	bool bRoomSettingsOpen = false;
