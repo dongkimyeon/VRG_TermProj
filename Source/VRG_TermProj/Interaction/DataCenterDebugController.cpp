@@ -31,6 +31,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Actors/FacilityPlantDisplayActor.h"
+#include "Visualization/PlantDisplay.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "SceneView.h"
@@ -40,6 +42,7 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerInput.h"
 #include "EnhancedInputComponent.h"
+#include "GameFramework/DefaultPawn.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
@@ -397,6 +400,11 @@ void ADataCenterDebugController::SetupInputComponent()
 		{ TEXT("UiThemeC"), EKeys::F3, &ADataCenterDebugController::OnThemeC },
 		{ TEXT("NoiseView"), EKeys::N, &ADataCenterDebugController::OnToggleNoiseView },    // 2026-11-28 noise view
 		{ TEXT("NoiseAudio"), EKeys::M, &ADataCenterDebugController::OnToggleNoiseAudio },  // 2026-12-02 noise listening
+		{ TEXT("FaultUp"), EKeys::Up, &ADataCenterDebugController::OnFaultUp },             // 2026-12-02 fault interaction
+		{ TEXT("FaultDown"), EKeys::Down, &ADataCenterDebugController::OnFaultDown },
+		{ TEXT("FaultLeft"), EKeys::Left, &ADataCenterDebugController::OnFaultLeft },
+		{ TEXT("FaultRight"), EKeys::Right, &ADataCenterDebugController::OnFaultRight },
+		{ TEXT("FaultApply"), EKeys::SpaceBar, &ADataCenterDebugController::OnFaultApply },   // layout mode keeps Space for the gizmo
 	};
 
 	for (const FBinding& Binding : Bindings)
@@ -3339,6 +3347,7 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 	DrawRoomBounds();
 	DrawRoomCeilings();
 	if (!IsLayoutMode() && LeakToolMode != 0) UpdateLeakTool();
+	UpdateFaultInteraction();
 
 	// Start view: retried for a few frames (the pawn is possessed after BeginPlay), then given up.
 	if (!bRoomSettingsOpen && bFrameEquipmentOnStart && StartFrameAttempts >= 0 && StartFrameAttempts < 30)
@@ -3498,6 +3507,110 @@ bool ADataCenterDebugController::IsCameraInputAvailable() const
 	return !Viewport || !Viewport->ViewportConsole || Viewport->ViewportConsole->ConsoleState == NAME_None;
 }
 
+void ADataCenterDebugController::FilterPawnMenuKeys()
+{
+	APawn* P = GetPawn();
+	UInputComponent* In = P ? P->InputComponent.Get() : nullptr;
+	if (!In || FilteredPawnInput.Get() == In || !Cast<ADefaultPawn>(P)) return;
+	for (FInputAxisBinding& B : In->AxisBindings)
+	{
+		if (B.AxisName == TEXT("DefaultPawn_MoveForward")) B.AxisDelegate.BindDelegate(this, &ADataCenterDebugController::OnPawnMoveForward);
+		else if (B.AxisName == TEXT("DefaultPawn_TurnRate")) B.AxisDelegate.BindDelegate(this, &ADataCenterDebugController::OnPawnTurnRate);
+		else if (B.AxisName == TEXT("DefaultPawn_MoveUp")) B.AxisDelegate.BindDelegate(this, &ADataCenterDebugController::OnPawnMoveUp);
+	}
+	FilteredPawnInput = In;
+}
+
+void ADataCenterDebugController::OnPawnMoveForward(float Value)
+{
+	// The engine axis sums its keys (Up +1, Down -1); remove those so only W/S and the gamepad move.
+	Value -= (IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
+	if (ADefaultPawn* P = Cast<ADefaultPawn>(GetPawn())) P->MoveForward(Value);
+}
+
+void ADataCenterDebugController::OnPawnTurnRate(float Value)
+{
+	Value -= (IsInputKeyDown(EKeys::Right) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Left) ? 1.f : 0.f);
+	if (ADefaultPawn* P = Cast<ADefaultPawn>(GetPawn())) P->TurnAtRate(Value);
+}
+
+void ADataCenterDebugController::OnPawnMoveUp(float Value)
+{
+	Value -= IsInputKeyDown(EKeys::SpaceBar) ? 1.f : 0.f;
+	if (ADefaultPawn* P = Cast<ADefaultPawn>(GetPawn())) P->MoveUp_World(Value);
+}
+
+bool ADataCenterDebugController::IsFaultInteractionActive() const
+{
+	return !IsLayoutMode() && VrgUi::IsNewStyle() && LeakToolMode == 0 && !bRoomSettingsOpen && OpenPatchMaps == 0 && !bShowHelp;
+}
+
+void ADataCenterDebugController::UpdateFaultInteraction()
+{
+	ADataCenterSimulationActor* Sim = FindSimActor();
+	if (!IsFaultInteractionActive() || !Sim || Sim->GetSimMode() != ESimMode::Simulation) { Fault.Clear(); return; }
+	FVector EyeCm; FRotator Look;
+	GetPlayerViewPoint(EyeCm, Look);
+	Fault.Update(GetWorld(), Sim, Room, SimUnits::UnrealToMeters(EyeCm), Look.Vector());
+	// Highlight what the menu acts on (display only, the theme accent).
+	UWorld* World = GetWorld();
+	const FColor Mark = VrgUi::ActiveTheme().Accent;
+	const FFaultTargetRef& T = Fault.Target;
+	if (!World || Fault.Menu.IsEmpty()) return;
+	if (T.Kind == VrgFault::ETargetKind::PipeSite && Sim->GetLiveLeakSites().IsValidIndex(T.Site))
+		DrawDebugSphere(World, SimUnits::MetersToUnreal(Sim->GetLiveLeakSites()[T.Site].PositionM), 8.f, 10, Mark, false, -1.f, SDPG_Foreground, 1.5f);
+	else if (AActor* A = T.Actor.Get())
+	{
+		FVector SizeM;
+		if (PlaceableBoxM(A, SizeM))
+		{
+			const FTransform X = A->GetActorTransform();
+			DrawDebugBox(World, X.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)), FVector(SizeM.X * 50.0, SizeM.Y * 50.0, SizeM.Z * 50.0) * X.GetScale3D(),
+				X.GetRotation(), Mark, false, -1.f, SDPG_World, 2.f);
+		}
+		if (T.Kind == VrgFault::ETargetKind::Rack && Sim->GetLiveLeakSites().IsValidIndex(T.TrayBaseSite))
+		{
+			const int32 PartIdx = Fault.Menu.FindOption(VrgFault::EAction::RackPart);
+			const int32 Site = T.TrayBaseSite + (PartIdx == INDEX_NONE ? VrgFault::DefaultRackPart : Fault.Menu.Options[PartIdx].Value);
+			if (Sim->GetLiveLeakSites().IsValidIndex(Site))
+				DrawDebugSphere(World, SimUnits::MetersToUnreal(Sim->GetLiveLeakSites()[Site].PositionM), 6.f, 8, FColor::Yellow, false, -1.f, SDPG_Foreground);
+		}
+	}
+	else if (T.Kind == VrgFault::ETargetKind::PlantUnit)
+		if (const AFacilityPlantDisplayActor* PD = Sim->GetPlantDisplay())
+			if (PD->GetSnapshot().Equipment.IsValidIndex(T.PlantEquip))
+			{
+				const auto& E = PD->GetSnapshot().Equipment[T.PlantEquip];
+				DrawDebugBox(World, SimUnits::MetersToUnreal(E.CenterM), SimUnits::MetersToUnreal(.5 * E.SizeM), E.Rotation, Mark, false, -1.f, SDPG_World, 2.f);
+			}
+}
+
+FString ADataCenterDebugController::GetFaultToast() const
+{
+	return GetWorld() && GetWorld()->GetRealTimeSeconds() < FaultToastUntilS ? FaultToastText : FString();
+}
+
+void ADataCenterDebugController::FaultMove(int32 Delta)
+{
+	if (IsFaultInteractionActive() && !Fault.Menu.IsEmpty() && !IsInputKeyDown(EKeys::RightMouseButton)) Fault.Menu.MoveSelection(Delta);
+}
+
+void ADataCenterDebugController::FaultChange(int32 Delta)
+{
+	if (IsFaultInteractionActive() && !Fault.Menu.IsEmpty()) Fault.Menu.ChangeValue(Delta);
+}
+
+bool ADataCenterDebugController::FaultApply()
+{
+	if (!IsFaultInteractionActive() || Fault.Menu.IsEmpty()) return false;
+	FString Message;
+	const bool bOk = Fault.Apply(FindSimActor(), Room, Fault.Target, Fault.Menu, Message);
+	FaultToastText = (bOk ? TEXT("적용: ") : TEXT("못 함: ")) + Message;
+	FaultToastUntilS = GetWorld() ? GetWorld()->GetRealTimeSeconds() + 4.0 : -1.0;
+	UE_LOG(LogTemp, Display, TEXT("[Fault] %s"), *FaultToastText);
+	return bOk;
+}
+
 int32 ADataCenterDebugController::DemoSelectRacks(int32 Count)
 {
 	if (!IsLayoutMode() || !GetWorld()) return 0;
@@ -3514,6 +3627,37 @@ namespace
 		{
 			if (auto* C = World ? Cast<ADataCenterDebugController>(World->GetFirstPlayerController()) : nullptr)
 				C->bShowHelp = Args.IsEmpty() ? !C->bShowHelp : FCString::Atoi(*Args[0]) != 0;
+		}));
+	// 2026-12-02 fault interaction without keys (tests, windowless checks): status, move/value, apply.
+	FAutoConsoleCommandWithWorldAndArgs GVrgFaultStatus(TEXT("vrg.Fault.Status"), TEXT("Log the fault menu of what the crosshair aims at."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			auto* C = World ? Cast<ADataCenterDebugController>(World->GetFirstPlayerController()) : nullptr;
+			if (!C) return;
+			const VrgFault::FMenu& M = C->GetFaultMenu();
+			if (M.IsEmpty()) { UE_LOG(LogTemp, Display, TEXT("[Fault] 조준한 대상 없음")); return; }
+			UE_LOG(LogTemp, Display, TEXT("[Fault] %s | %s"), *M.Title, *M.Subtitle);
+			for (int32 I = 0; I < M.Options.Num(); ++I)
+			{
+				const VrgFault::FOption& O = M.Options[I];
+				UE_LOG(LogTemp, Display, TEXT("[Fault] %s %d %s%s%s"), I == M.Selected ? TEXT(">") : TEXT(" "), I, *O.Label,
+					O.Values.IsValidIndex(O.Value) ? *FString::Printf(TEXT(" [%s]"), *O.Values[O.Value]) : TEXT(""), O.bEnabled ? TEXT("") : *FString::Printf(TEXT(" (못 씀: %s)"), *O.Note));
+			}
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GVrgFaultSelect(TEXT("vrg.Fault.Select"), TEXT("vrg.Fault.Select <row> [value]: pick a menu row (and its value index)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			auto* C = World ? Cast<ADataCenterDebugController>(World->GetFirstPlayerController()) : nullptr;
+			if (!C || Args.IsEmpty()) return;
+			const VrgFault::FMenu& M = C->GetFaultMenu();
+			if (M.IsEmpty()) return;
+			C->FaultMove(FCString::Atoi(*Args[0]) - M.Selected);
+			if (Args.Num() > 1 && M.Current()) C->FaultChange(FCString::Atoi(*Args[1]) - M.Current()->Value);
+		}));
+	FAutoConsoleCommandWithWorld GVrgFaultApply(TEXT("vrg.Fault.Apply"), TEXT("Apply the selected fault menu row (as Space)."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (auto* C = World ? Cast<ADataCenterDebugController>(World->GetFirstPlayerController()) : nullptr) C->FaultApply();
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GVrgUiDemoSelect(TEXT("vrg.Ui.DemoSelect"), TEXT("Layout mode: select the first N racks (default 1)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -3605,6 +3749,7 @@ void ADataCenterDebugController::PlayerTick(float DeltaTime)
 {
 	RefreshInteractionInputMode();
 	UpdateUiStyleWidgets();
+	FilterPawnMenuKeys();
 	Super::PlayerTick(DeltaTime);
 	// A focus/input-mode change can flush pressed keys without routing their release events here.
 	if (!IsInputKeyDown(EKeys::LeftControl)) bLayoutLeftControl = false;
@@ -3864,6 +4009,7 @@ void ADataCenterDebugController::GetHelpLines(TArray<FString>& Out) const
 		TEXT("[시간·시연] [ / ] 배속 0.5·1·2·4배 · 콘솔 vrg.Demo leak | leakprotect | pump | flood | valve | heatwave | clear"),
 		TEXT("[소음] N 소음 보기 켜기·끄기(수신점이 없으면 실내 지도 자동) · 화면 가운데 점의 LpA·LAeq · 콘솔 vrg.Noise.*"),
 		TEXT("[소리] M 카메라 위치 소음 소리 켜기·끄기(계산 LpA로 크기, 가까운 장비는 방향 있게) · vrg.Noise.Audio.RefDb·GainDb·Status"),
+		TEXT("[고장] 장비·배관을 조준선으로 보면 고장 선택지 · 위·아래 화살표 고르기 · 좌·우 화살표 값(구멍 mm 등) · Space 실행 · R로 처음부터 하면 사라짐"),
 		TEXT("[화면] F1 테마 A 기본 · F2 테마 B 관제실 앰버 · F3 테마 C 라이트"),
 	};
 	if (bLayout) for (const TCHAR* Text : LayoutLines) Out.Add(Text);

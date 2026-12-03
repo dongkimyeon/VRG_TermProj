@@ -682,10 +682,17 @@ public:
 	// ---- S6 evaluation (2026-09-27) ----
 	FVrgEvaluationSettings EvalSettings;
 	// bFlag: leak event on the return branch (S2b step 5).
-	struct FEvalEvent { double TimeS = 0.0; FString Kind; int32 Index = INDEX_NONE; double Value = 0.0; bool bApplied = false; bool bFlag = false; TArray<FString> Args; };
+	// bInteractive (2026-12-02): scheduled by the fault interaction at "now"; dropped when a new run starts instead of replaying.
+	struct FEvalEvent { double TimeS = 0.0; FString Kind; int32 Index = INDEX_NONE; double Value = 0.0; bool bApplied = false; bool bFlag = false; TArray<FString> Args; bool bInteractive = false; };
+	// 2026-12-02 fault interaction: an event at the current SimTime (applied at the next step's start, same route as
+	// vrg.Eval.Event / vrg.Demo, so the fault record and report are the same). Kinds valve, cdupump, plant, sensor ...
+	void ScheduleInteractionEvent(const FString& Kind, int32 Index, double Value, const TArray<FString>& Args = {});
 	// S2b step 5: fault judgement, leak / valve record and tank history of the current run (reset at entry).
 	FVrgFaultSettings FaultSettings;
 	const FVrgFaultMonitor& GetFaultMonitor() const { return FaultMonitor; }
+	// Cabinets of the current run in the dashboard order (rack #n / spine #n numbering, 2026-12-02 fault interaction).
+	const TArray<TObjectPtr<ARackThermalActor>>& GetRunRacks() const { return Racks; }
+	const TArray<TObjectPtr<ASpineCabinetActor>>& GetRunSpines() const { return Spines; }
 	TArray<FEvalEvent> EvalEvents;
 	// Written when the queued warm-up steps finish (vrg.Eval.ReportWhenDone), then cleared.
 	FString PendingReportName;

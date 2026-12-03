@@ -352,6 +352,7 @@ void ADataCenterSimulationActor::EnterSimulationMode()
 	}
 	bDisplaySnapshotValid = false;
 	bEvalReady = false;  // the evaluation starts with the run (reset at the first step, when the inlets exist)
+	EvalEvents.RemoveAll([](const FEvalEvent& E) { return E.bInteractive; });   // interaction faults belong to the run they were made in
 	for (FEvalEvent& E : EvalEvents) E.bApplied = false;
 	FaultMonitor.Reset(FaultSettings);
 	Instruments.Reset(); // New run: no previous latch/contact baseline before the first rebuilt sample.
@@ -4012,6 +4013,15 @@ void ADataCenterSimulationActor::DrainWarmupSteps()
 }
 
 // ---- S6 evaluation: events, per-step recording, reports (2026-09-27) ----
+
+void ADataCenterSimulationActor::ScheduleInteractionEvent(const FString& Kind, int32 Index, double Value, const TArray<FString>& Args)
+{
+	FEvalEvent E;
+	E.TimeS = Clock.GetSimTimeS(); E.Kind = Kind; E.Index = Index; E.Value = Value; E.Args = Args; E.bInteractive = true;
+	EvalEvents.Add(E);
+	EvalEvents.StableSort([](const FEvalEvent& L, const FEvalEvent& R) { return L.TimeS < R.TimeS; });
+	UE_LOG(LogTemp, Display, TEXT("[Fault] 상호작용 이벤트 t=%.2f s %s %d %.3f %s"), E.TimeS, *Kind, Index, Value, *FString::Join(Args, TEXT(" ")));
+}
 
 void ADataCenterSimulationActor::EvalBeforeStep()
 {
