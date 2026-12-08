@@ -383,13 +383,14 @@ public:
 #if WITH_DEV_AUTOMATION_TESTS
 	void SetIndexedTransportForTesting(bool bEnable) { bIndexedTransport=bEnable; }
 	// Reuse of a rack's tray transport when every value its builder reads is bit-identical (2026-11-06). On by default;
-	// tests turn it off to compare. Hits/builds of the last Step.
+	// tests turn it off to compare.
 	void SetTrayTransportReuse(bool bEnable) { bReuseTrayTransport=bEnable; for (auto& K : TrayTransportKeys) K.Reset(); }
 	void SetRackParallel(bool bEnable) { bRackParallel=bEnable; }
+#endif
+
 	bool IsRackParallel() const;
 	int32 GetLastTrayTransportReuses() const { return LastTrayTransportReuses; }
 	int32 GetLastTrayTransportBuilds() const { return LastTrayTransportBuilds; }
-#endif
 
 private:
 	void StepOnce(double DeltaTimeS, bool bHydraulicsResolved, bool bHydraulicsConverged);
