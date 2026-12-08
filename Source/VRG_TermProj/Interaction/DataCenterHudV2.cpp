@@ -525,7 +525,8 @@ void ADataCenterLayoutHud::DrawHudV2()
 			else P.Text(TEXT("첫 결합 스텝을 기다리는 중"), Bx, By + 16.f * S, 9.5f, Text3());
 		}
 
-		// ---- event log (right) ----
+		// ---- event log (right) ----   (2026-12-08: the K noise settings panel takes this column while it is open)
+		if (!Controller->IsNoisePanelOpen())
 		{
 			const float X1 = W - Margin - RightW, Rh = 24.f * S, Hh = 40.f * S;
 			const int32 Rows = FMath::Max(St.Events.Num(), 1);

@@ -33,11 +33,11 @@ namespace
 	// Rw values: concrete 150 mm from the Australian NCC 2019 Spec F5.2 table (as before). The others are typical
 	// published ranges for the construction type, picked as one number each - ESTIMATE, not a specific product.
 	const FEnvelopeWallPreset WallPresets[] = {
-		{TEXT("concrete"), TEXT("콘크리트 150 mm"), 50.0, false},
-		{TEXT("block"), TEXT("콘크리트 블록 190 mm"), 45.0, true},
-		{TEXT("drywall"), TEXT("경량 철골 + 석고보드 2겹·흡음재"), 40.0, true},
-		{TEXT("glass"), TEXT("복층 유리 커튼월"), 33.0, true},
-		{TEXT("panel"), TEXT("단열 샌드위치 패널 100 mm"), 25.0, true},
+		{TEXT("concrete"), TEXT("콘크리트 150 mm"), 50.0, false, TEXT("콘크리트")},
+		{TEXT("block"), TEXT("콘크리트 블록 190 mm"), 45.0, true, TEXT("블록")},
+		{TEXT("drywall"), TEXT("경량 철골 + 석고보드 2겹·흡음재"), 40.0, true, TEXT("석고보드")},
+		{TEXT("glass"), TEXT("복층 유리 커튼월"), 33.0, true, TEXT("유리")},
+		{TEXT("panel"), TEXT("단열 샌드위치 패널 100 mm"), 25.0, true, TEXT("패널")},
 	};
 }
 

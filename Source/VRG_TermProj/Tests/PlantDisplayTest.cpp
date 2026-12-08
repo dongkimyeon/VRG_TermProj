@@ -199,6 +199,42 @@ bool FPlantDisplayFaultTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 2026-12-08: the aimed unit is the one that fails / is repaired (display and telemetry), the physics only counts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlantDisplayPickedFaultTest, "VRG.Plant.Display.PickedUnitFails", VrgPlantDisplayFlags)
+bool FPlantDisplayPickedFaultTest::RunTest(const FString& Parameters)
+{
+	using EBank = FFacilityPlant::EUnitBank;
+	FFacilityPlant P = MakeDisplayPlant(EPlantTopology::Separate);
+	FFacilityPlant Q = MakeDisplayPlant(EPlantTopology::Separate);   // same count, default units
+	const int32 N = P.GetNumCwDryCoolers();
+	if (!TestTrue(TEXT("CW bank has at least 2 units"), N >= 2)) return false;
+	auto FailedSet = [](const FFacilityPlant& Plant, EPlantLoopId Loop)
+	{
+		TArray<int32> Out;
+		for (const FPlantDisplayEquipment& E : PlantDisplay::Build(Plant, MakeDisplayInput()).Equipment)
+			if (E.Kind == EPlantEquipmentKind::DryCooler && E.Loop == Loop && E.bFailed) Out.Add(E.Index);
+		return Out;
+	};
+	P.PickFaultUnit(EBank::CwDryCooler, 0, true); P.SetTrippedDryCoolers(EPlantLoopId::Cw, 1);
+	Q.SetTrippedDryCoolers(EPlantLoopId::Cw, 1);
+	const TArray<int32> A = FailedSet(P, EPlantLoopId::Cw);
+	const bool bTelemetry = P.GetDryCoolerTruth(EPlantLoopId::Cw, 0).bFailed && !P.GetDryCoolerTruth(EPlantLoopId::Cw, N - 1).bFailed;
+	P.PickFaultUnit(EBank::CwDryCooler, 1, true); P.SetTrippedDryCoolers(EPlantLoopId::Cw, 2);
+	const TArray<int32> B = FailedSet(P, EPlantLoopId::Cw);
+	P.PickFaultUnit(EBank::CwDryCooler, 0, false); P.SetTrippedDryCoolers(EPlantLoopId::Cw, 1);
+	const TArray<int32> C = FailedSet(P, EPlantLoopId::Cw);
+	const bool bSamePhysics = P.GetCwFanElectricW() == Q.GetCwFanElectricW() && P.GetTrippedDryCoolers(EPlantLoopId::Cw) == Q.GetTrippedDryCoolers(EPlantLoopId::Cw);
+	AddInfo(FString::Printf(TEXT("CW 드라이쿨러 %d대: 0번 고장 -> %s, 1번 더 -> %s, 0번 복구 -> %s, 기본(마지막) %s"), N,
+		*FString::JoinBy(A, TEXT(","), [](int32 I) { return FString::FromInt(I); }), *FString::JoinBy(B, TEXT(","), [](int32 I) { return FString::FromInt(I); }),
+		*FString::JoinBy(C, TEXT(","), [](int32 I) { return FString::FromInt(I); }), *FString::JoinBy(FailedSet(Q, EPlantLoopId::Cw), TEXT(","), [](int32 I) { return FString::FromInt(I); })));
+	TestTrue(TEXT("picked unit 0 fails, not the last"), A == TArray<int32>{0} && bTelemetry);
+	TestTrue(TEXT("picking unit 1 adds it"), B.Num() == 2 && B.Contains(0) && B.Contains(1));
+	TestTrue(TEXT("repairing unit 0 repairs that one"), C == TArray<int32>{1});
+	TestTrue(TEXT("default without a pick: the last unit"), FailedSet(Q, EPlantLoopId::Cw) == TArray<int32>{N - 1});
+	TestTrue(TEXT("same count, same fan power (physics unchanged)"), bSamePhysics);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlantDisplayActorTest, "VRG.Plant.Display.ActorInBothModes", VrgPlantDisplayFlags)
 bool FPlantDisplayActorTest::RunTest(const FString& Parameters)
 {

@@ -361,6 +361,16 @@ public:
 	bool SetTrippedDryCoolers(EPlantLoopId Id, int32 Count, double TimeS = 0.0);
 	const TArray<FPlantFaultReport>& GetFaultLog() const { return FaultLog; }
 	int32 GetTrippedDryCoolers(EPlantLoopId Id) const { return Id == EPlantLoopId::Fws ? FwsBank.Tripped : Id == EPlantLoopId::Cw ? CwBank.Tripped : 0; }
+	// 2026-12-08 (user: "내가 바라보는 설비가 고장 나야"): the units of a bank are identical and share the water equally, so
+	// a trip count fully decides the physics. Which unit numbers that count stands for is a display/telemetry choice: by
+	// default the last ones; PickFaultUnit makes the next trip (bFail) or repair (!bFail) of the bank be that unit.
+	enum class EUnitBank : uint8 { FwsDryCooler, CwDryCooler, Chiller, TrimChiller, Count };
+	void PickFaultUnit(EUnitBank Bank, int32 Unit, bool bFail);
+	bool IsUnitFailed(EUnitBank Bank, int32 Unit) const;
+	// Position of a healthy unit among the healthy ones in number order (chillers: the first Running of them run).
+	int32 HealthyRank(EUnitBank Bank, int32 Unit) const;
+	int32 BankUnits(EUnitBank Bank) const;
+	int32 BankTripped(EUnitBank Bank) const;
 	const FFacilityWaterLoop* GetLoopFor(EPlantLoopId Id) const;
 	double GetAmbientK() const { return Thermal.AmbientK; }
 
@@ -413,6 +423,8 @@ private:
 	FFacilityPlantState State;
 	FWaterVolumes Fws, Chw, Cw;
 	FDryCoolerBank FwsBank, CwBank;
+	// Unit numbers in the order a trip count takes them (empty or another size = the default, last first).
+	TArray<int32> FailOrder[uint8(EUnitBank::Count)];
 	TArray<double> BranchKgs, CrahWaterKgs, CrahCfUA, CrahEqUA;
 	TArray<FPlantCrahCoil> CrahCoils;
 	FHydraulicSolveSettings SolveSettings;

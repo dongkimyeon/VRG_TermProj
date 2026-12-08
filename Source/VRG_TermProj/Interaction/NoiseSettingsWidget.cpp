@@ -110,18 +110,21 @@ void UNoiseSettingsWidget::NativeOnInitialized()
 	auto* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>();
 	WidgetTree->RootWidget = Canvas;
 	PanelBorder = WidgetTree->ConstructWidget<UBorder>();
-	PanelBorder->SetBrush(FSlateRoundedBoxBrush(PanelHi(), Radius(10.f), Line(), 1.f));
-	PanelBorder->SetPadding(FMargin(18, 14, 18, 14));
+	FLinearColor Bg = PanelHi(); Bg.A = FMath::Max(Bg.A, .96f);   // nearly opaque: the scene must not show through text
+	PanelBorder->SetBrush(FSlateRoundedBoxBrush(Bg, Radius(10.f), Line(), 1.f));
+	PanelBorder->SetPadding(FMargin(16, 14, 16, 14));
+	// The new HUD's right column (the event log's place, hidden while this is open): same width 380, same margin 16,
+	// right under the top bar (UI pixels = the HUD's units at its scale, VrgUi::HudScale).
 	auto* PanelSlot = Canvas->AddChildToCanvas(PanelBorder);
-	PanelSlot->SetAnchors(FAnchors(1.f, .5f));
-	PanelSlot->SetAlignment(FVector2D(1.0, .5));
-	PanelSlot->SetPosition(FVector2D(-16, 0));
+	PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
+	PanelSlot->SetAlignment(FVector2D(1.0, 0.0));
+	PanelSlot->SetPosition(FVector2D(-16.0, VrgUi::BarBottom(1.f) + 14.f));
 	PanelSlot->SetAutoSize(true);
 	auto* Width = WidgetTree->ConstructWidget<USizeBox>();
-	Width->SetWidthOverride(430.f);   // UI pixels; wrapped text needs a fixed width
+	Width->SetWidthOverride(380.f - 32.f);   // wrapped text needs a fixed width
 	PanelBorder->SetContent(Width);
 	auto* Scroll = WidgetTree->ConstructWidget<UScrollBox>();   // small windows: scroll instead of clipping
-	Width->SetMaxDesiredHeight(820.f);
+	Width->SetMaxDesiredHeight(700.f);
 	Width->SetContent(Scroll);
 	auto* Body = WidgetTree->ConstructWidget<UVerticalBox>();
 	Scroll->AddChild(Body);
@@ -132,7 +135,12 @@ void UNoiseSettingsWidget::NativeOnInitialized()
 		Body->AddChildToVerticalBox(R)->SetPadding(FMargin(0, 0, 0, 8));
 		return R;
 	};
-	auto Section = [&](const TCHAR* Title) { AddText(Body, Title, 13, Text2(), true)->SetAutoWrapText(false); };
+	auto Section = [&](const TCHAR* Title)
+	{
+		UTextBlock* T = AddText(Body, Title, 13, Text2(), true);
+		T->SetAutoWrapText(false);
+		if (auto* S = Cast<UVerticalBoxSlot>(T->Slot)) S->SetPadding(FMargin(0, 6, 0, 5));
+	};
 
 	AddText(Body, TEXT("소음 소리 설정  (K 닫기)"), 16, Text(), true);
 	Readout = AddText(Body, TEXT(""), 12, Text());
@@ -146,12 +154,11 @@ void UNoiseSettingsWidget::NativeOnInitialized()
 
 	Section(TEXT("건물 벽·지붕 재질 (방 밖에서 들리는 크기)"));
 	{
-		UHorizontalBox* R = nullptr;
+		UHorizontalBox* R = Row();
 		for (int32 I = 0; I < VrgNoise::EnvelopeWallPresetCount(); ++I)
 		{
-			if (I % 3 == 0) R = Row();
 			const VrgNoise::FEnvelopeWallPreset& P = VrgNoise::EnvelopeWallPreset(I);
-			AddButton(R, FString::Printf(TEXT("%s\nRw %.0f%s"), P.Label, P.Rw, P.bEstimate ? TEXT(" (추정)") : TEXT("")), ActWall0 + I);
+			AddButton(R, FString::Printf(TEXT("%s\nRw %.0f"), P.Short, P.Rw), ActWall0 + I);
 		}
 	}
 	Section(TEXT("열린 부분 (환기구·문틈·루버)"));
@@ -170,12 +177,12 @@ void UNoiseSettingsWidget::NativeOnInitialized()
 	}
 	PlantNote = AddText(Body, TEXT(""), 11, Text3());
 
-	Section(TEXT("재생 크기"));
+	Section(TEXT("재생 크기 (작은 소리 키우기)"));
 	{
 		auto* R = Row();
-		AddButton(R, TEXT("강하게 압축 (기본)"), ActStrong);
-		AddButton(R, TEXT("보통 압축"), ActCompressed);
-		AddButton(R, TEXT("계산 비율 그대로"), ActExact);
+		AddButton(R, TEXT("강하게(기본)"), ActStrong);
+		AddButton(R, TEXT("보통"), ActCompressed);
+		AddButton(R, TEXT("계산 그대로"), ActExact);
 	}
 	{
 		auto* R = Row();
@@ -279,9 +286,12 @@ void UNoiseSettingsWidget::Refresh()
 
 	double R[VrgNoise::EnvelopeOctaves];
 	VrgNoise::EnvelopeCompositeReductionDb(Rw, Open, R);
-	WallNote->SetText(FText::FromString(FString::Printf(TEXT("지금: Rw %.0f dB, 열림 %.1f%% -> 1 kHz 차음 %.1f dB. 벽은 방 밖 소리와 방 안의 드라이쿨러 소리에 함께 쓰인다."),
-		Rw, 100.0 * Open, R[4])));
-	PlayNote->SetText(FText::FromString(FString::Printf(TEXT("압축 %.2f (1 = 계산 비율 그대로, 0.5 = 기준보다 작은 소리의 dB 차를 절반으로) · 음량 %+.0f dB. 표시 dBA는 늘 계산값."),
+	FString WallName = FString::Printf(TEXT("Rw %.0f dB"), Rw);
+	for (int32 I = 0; I < VrgNoise::EnvelopeWallPresetCount(); ++I)
+		if (FMath::Abs(VrgNoise::EnvelopeWallPreset(I).Rw - Rw) < 1e-6)
+			WallName = FString::Printf(TEXT("%s, Rw %.0f dB%s"), VrgNoise::EnvelopeWallPreset(I).Label, Rw, VrgNoise::EnvelopeWallPreset(I).bEstimate ? TEXT("(추정)") : TEXT(""));
+	WallNote->SetText(FText::FromString(FString::Printf(TEXT("%s · 열림 %.1f%% · 1 kHz 차음 %.1f dB"), *WallName, 100.0 * Open, R[4])));
+	PlayNote->SetText(FText::FromString(FString::Printf(TEXT("압축 %.2f · 음량 %+.0f dB · 작은 소리를 키워 들려줌(화면 dBA는 계산값 그대로)"),
 		Compress, GainDb)));
 	const double AmbC = Sim ? Sim->GetFacilityPlant().GetAmbientK() - 273.15 : 35.0;
 	if (!Sim || !Sim->IsFacilityPlantActive())
@@ -290,7 +300,7 @@ void UNoiseSettingsWidget::Refresh()
 	{
 		const double FanKw = (Sim->GetFacilityPlant().GetFanElectricW() + Sim->GetFacilityPlant().GetCwFanElectricW()) / 1000.0;
 		PlantNote->SetText(FText::FromString(FString::Printf(TEXT("외기 %.0f °C · 드라이쿨러 팬 전력 %.1f kW%s"), AmbC, FanKw,
-			FanKw < .05 ? TEXT("\n팬 정지 = 소리 없음: 외기가 물(설정 32 °C)보다 차갑지 않으면 드라이쿨러가 식힐 수 없어 팬이 멈추고 칠러가 대신한다. 외기를 낮추면 팬이 서서히(약 20 s) 돈다.")
+			FanKw < .05 ? TEXT("\n팬 정지 중: 냉각수가 외기보다 뜨거워질 때까지(시작 뒤 약 1분) 드라이쿨러는 쉬고 칠러가 식힘. 외기를 낮추면 일찍 돈다.")
 				: TEXT(""))));
 	}
 

@@ -29,6 +29,7 @@ struct FEnvelopeWallPreset
 	const TCHAR* Label;   // Korean label for logs/HUD
 	double Rw = 0.0;
 	bool bEstimate = true;
+	const TCHAR* Short = TEXT("");   // button label (settings panel)
 };
 VRG_TERMPROJ_API int32 EnvelopeWallPresetCount();
 VRG_TERMPROJ_API const FEnvelopeWallPreset& EnvelopeWallPreset(int32 Index);

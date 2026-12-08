@@ -315,6 +315,15 @@ bool FFaultInteractor::Apply(ADataCenterSimulationActor* Sim, ADataCenterRoomAct
 		else if (E.Kind == EPlantEquipmentKind::Chiller) Args = { TEXT("chiller"), FString::FromInt(N) };
 		else if (E.Kind == EPlantEquipmentKind::TrimChiller) Args = { TEXT("trim"), FString::FromInt(N) };
 		else return false;
+		// 2026-12-08: the aimed unit is the one this trip / repair stands for (identical units: same physics, the right
+		// unit shows red and goes quiet).
+		if (O->Action != EAction::PlantPumpTrip)
+		{
+			using EBank = FFacilityPlant::EUnitBank;
+			const EBank Bank = E.Kind == EPlantEquipmentKind::DryCooler ? (E.Loop == EPlantLoopId::Cw ? EBank::CwDryCooler : EBank::FwsDryCooler)
+				: E.Kind == EPlantEquipmentKind::Chiller ? EBank::Chiller : EBank::TrimChiller;
+			Sim->GetMutableFacilityPlant().PickFaultUnit(Bank, E.Index, O->Action == EAction::PlantTripMore);
+		}
 		Sim->ScheduleInteractionEvent(TEXT("plant"), INDEX_NONE, 0.0, Args);
 		OutMessage = FString::Printf(TEXT("%s: %s"), *Who, O->Action == EAction::PlantPumpTrip ? TEXT("펌프 고장")
 			: *FString::Printf(TEXT("고장 %d대로"), N));

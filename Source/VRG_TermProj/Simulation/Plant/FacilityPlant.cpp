@@ -823,6 +823,63 @@ double FFacilityPlant::GetPlantElectricW() const
 	return GetPumpElectricW() + GetFanElectricW() + GetCwFanElectricW() + State.ChillerPowerW + State.TrimPowerW;
 }
 
+int32 FFacilityPlant::BankUnits(EUnitBank Bank) const
+{
+	switch (Bank)
+	{
+	case EUnitBank::FwsDryCooler: return FwsBank.Units;
+	case EUnitBank::CwDryCooler: return CwBank.Units;
+	case EUnitBank::Chiller: return bChw ? FMath::Max(Thermal.DutyChillers, 1) + FMath::Max(Thermal.StandbyChillers, 0) : 0;
+	case EUnitBank::TrimChiller: return bTrim ? FMath::Max(Thermal.TrimDutyChillers, 1) + FMath::Max(Thermal.TrimStandbyChillers, 0) : 0;
+	default: return 0;
+	}
+}
+
+int32 FFacilityPlant::BankTripped(EUnitBank Bank) const
+{
+	switch (Bank)
+	{
+	case EUnitBank::FwsDryCooler: return FwsBank.Tripped;
+	case EUnitBank::CwDryCooler: return CwBank.Tripped;
+	case EUnitBank::Chiller: return State.TrippedChillers;
+	case EUnitBank::TrimChiller: return State.TrippedTrimChillers;
+	default: return 0;
+	}
+}
+
+void FFacilityPlant::PickFaultUnit(EUnitBank Bank, int32 Unit, bool bFail)
+{
+	const int32 Units = BankUnits(Bank);
+	if (Bank >= EUnitBank::Count || Unit < 0 || Unit >= Units) return;
+	TArray<int32>& Order = FailOrder[uint8(Bank)];
+	if (Order.Num() != Units)
+	{
+		Order.Reset(Units);
+		for (int32 K = Units - 1; K >= 0; --K) Order.Add(K);   // the default: the last units fail first
+	}
+	const int32 Tripped = FMath::Clamp(BankTripped(Bank), 0, Units);
+	Order.Remove(Unit);
+	// A trip takes the first Tripped + 1 entries, a repair keeps the first Tripped - 1: put the unit right at that edge.
+	Order.Insert(Unit, FMath::Clamp(bFail ? Tripped : Tripped - 1, 0, Order.Num()));
+}
+
+bool FFacilityPlant::IsUnitFailed(EUnitBank Bank, int32 Unit) const
+{
+	const int32 Units = BankUnits(Bank), Tripped = BankTripped(Bank);
+	if (Unit < 0 || Unit >= Units) return false;
+	const TArray<int32>& Order = FailOrder[uint8(Bank)];
+	if (Order.Num() != Units) return Unit >= Units - Tripped;
+	return Order.Find(Unit) < Tripped;
+}
+
+int32 FFacilityPlant::HealthyRank(EUnitBank Bank, int32 Unit) const
+{
+	if (IsUnitFailed(Bank, Unit)) return INDEX_NONE;
+	int32 Rank = 0;
+	for (int32 K = 0; K < Unit; ++K) Rank += IsUnitFailed(Bank, K) ? 0 : 1;
+	return Rank;
+}
+
 FPlantUnitTruth FFacilityPlant::GetDryCoolerTruth(EPlantLoopId Id, int32 Unit) const
 {
 	FPlantUnitTruth T;
@@ -832,7 +889,7 @@ FPlantUnitTruth FFacilityPlant::GetDryCoolerTruth(EPlantLoopId Id, int32 Unit) c
 	const FFacilityWaterLoop* L = GetLoopFor(Id);
 	if (B.Units <= 0 || Unit < 0 || Unit >= B.Units || L == nullptr) return T;
 	const int32 Working = FMath::Max(B.Units - B.Tripped, 0);
-	T.bFailed = Unit >= B.Units - B.Tripped;
+	T.bFailed = IsUnitFailed(bFws ? EUnitBank::FwsDryCooler : EUnitBank::CwDryCooler, Unit);
 	const double UnitKgs = (bFws ? TotalKgs : CwKgs) / B.Units;
 	T.WaterInK = bFws ? Fws.ReturnK : Cw.ReturnK;
 	T.HeatW = !T.bFailed && Working > 0 ? B.HeatW / Working : 0.0;
@@ -853,8 +910,9 @@ FPlantUnitTruth FFacilityPlant::GetChillerTruth(int32 Unit, bool bTrimChiller) c
 	const int32 Units = Duty + FMath::Max(bTrimChiller ? Thermal.TrimStandbyChillers : Thermal.StandbyChillers, 0);
 	if (Unit < 0 || Unit >= Units) return T;
 	const int32 Running = bTrimChiller ? State.TrimRunning : State.ChillersRunning;
-	T.bFailed = Unit >= Units - (bTrimChiller ? State.TrippedTrimChillers : State.TrippedChillers);
-	T.bRunning = !T.bFailed && Unit < Running;
+	const EUnitBank Bank = bTrimChiller ? EUnitBank::TrimChiller : EUnitBank::Chiller;
+	T.bFailed = IsUnitFailed(Bank, Unit);
+	T.bRunning = !T.bFailed && HealthyRank(Bank, Unit) < Running;
 	// Evaporator: after the economizer (CHW) or after the dry coolers (FWS trim), the flow shared among running units.
 	const double EvapWK = bTrimChiller ? Fws.FlowWK : Chw.FlowWK;
 	T.WaterInK = bTrimChiller ? (Fws.FlowWK > 0.0 ? Fws.ReturnK - FwsBank.HeatW / Fws.FlowWK : Fws.ReturnK)

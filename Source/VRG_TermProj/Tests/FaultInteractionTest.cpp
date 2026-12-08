@@ -59,8 +59,11 @@ bool FVrgFaultMenuModel::RunTest(const FString&)
 	FTargetState Plant; Plant.Kind = ETargetKind::PlantUnit; Plant.Name = TEXT("CHW 냉수 칠러 1"); Plant.PlantKind = EPlantKind::Chiller; Plant.PlantUnits = 2;
 	FMenu Pm = BuildMenu(Plant);
 	TestTrue(TEXT("plant off -> rows off with a note"), !Pm.Options[0].bEnabled && Pm.Options[0].Note.Contains(TEXT("vrg.Plant.Enable")));
-	Plant.bPlantActive = true; Plant.PlantTripped = 2; Pm = BuildMenu(Plant);
-	TestTrue(TEXT("all tripped: more off, less on"), !Pm.Options[0].bEnabled && Pm.Options[1].bEnabled);
+	Plant.bPlantActive = true; Plant.PlantTripped = 1; Pm = BuildMenu(Plant);
+	TestTrue(TEXT("aimed unit healthy: fail on, repair off"), Pm.Options[0].bEnabled && !Pm.Options[1].bEnabled);
+	Plant.bPlantFailed = true; Pm = BuildMenu(Plant);
+	TestTrue(TEXT("aimed unit failed: fail off, repair on"), !Pm.Options[0].bEnabled && Pm.Options[1].bEnabled);
+	Plant.bPlantFailed = false;
 	Plant.PlantKind = EPlantKind::Economizer;
 	TestFalse(TEXT("economizer has no fault"), BuildMenu(Plant).Options[0].bEnabled);
 	FTargetState None;

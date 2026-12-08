@@ -52,6 +52,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Widgets/SViewport.h"
 #include "Simulation/Core/VrgPerfCounters.h"
+#include "TimerManager.h"
+#include "Misc/Paths.h"
 
 static TAutoConsoleVariable<int32> CVarLayoutInputDiagnostics(TEXT("vrg.Layout.InputDiagnostics"), 0,
 	TEXT("Log placement input gates at duplicate/confirm/patch/capture events; 0 disables diagnostics."));
@@ -735,6 +737,25 @@ static FAutoConsoleCommand GVrgCamCommand(
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 			if (UWorld* World = Context.World(); World != nullptr && World->IsGameWorld())
 				for (TActorIterator<ADataCenterDebugController> It(World); It; ++It) It->SetViewpointM(EyeM, Look);
+	}));
+
+// 2026-12-08: screenshot with the UI after a delay, for -ExecCmds checks without key input (vrg.Ui.ShotAfter <s> <name>
+// [console command run just before the shot]). Saved under Saved/Screenshots/.
+static FAutoConsoleCommandWithWorldAndArgs GVrgUiShotAfter(TEXT("vrg.Ui.ShotAfter"),
+	TEXT("Screenshot with the UI after N seconds: vrg.Ui.ShotAfter <s> <name> [command with ; for spaces, run just before]."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (!World || Args.Num() < 2) return;
+		const float Delay = FMath::Max(.1f, FCString::Atof(*Args[0]));
+		const FString Name = Args[1];
+		const FString Pre = Args.Num() > 2 ? Args[2].Replace(TEXT(";"), TEXT(" ")) : FString();
+		FTimerHandle Handle;
+		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda([Name, Pre, WeakWorld = TWeakObjectPtr<UWorld>(World)]()
+		{
+			if (!Pre.IsEmpty() && GEngine) GEngine->Exec(WeakWorld.Get(), *Pre);
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots") / (Name + TEXT(".png")), true, false);
+			UE_LOG(LogTemp, Display, TEXT("[VrgUi] 스크린샷 요청: %s"), *Name);
+		}), Delay, false);
 	}));
 
 bool ADataCenterDebugController::TryFrameEquipment(const AActor* OnlyActor, const TArray<AActor*>* OnlyActors)
@@ -3634,7 +3655,8 @@ void ADataCenterDebugController::UpdateFaultMarks()
 				M.CenterCm = SimUnits::MetersToUnreal(E.CenterM);
 				M.ExtentCm = SimUnits::MetersToUnreal(.5 * E.SizeM) + FVector(4.0);
 				M.Rotation = E.Rotation;
-				M.Label = TEXT("고장");
+				M.Label = E.Kind == EPlantEquipmentKind::DryCooler ? TEXT("고장 · 팬 정지") : E.Kind == EPlantEquipmentKind::Pump ? TEXT("고장 · 펌프 정지")
+					: TEXT("고장 · 칠러 정지");
 			}
 	const FColor Red(235, 45, 45);
 	for (const FFaultMark& M : FaultMarks)

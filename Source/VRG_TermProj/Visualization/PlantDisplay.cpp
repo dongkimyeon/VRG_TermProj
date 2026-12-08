@@ -237,9 +237,9 @@ FPlantDisplaySnapshot PlantDisplay::Build(const FFacilityPlant& Plant, const FPl
 				E.Loop = L.Id; E.Kind = EPlantEquipmentKind::Chiller; E.Index = K;
 				E.CenterM = UnitPosition(X0, L, K, 0.9); E.SizeM = FVector(2.4, 1.2, 1.8);
 				Place(E, In.Chillers, K);
-				// Healthy units first: the running count takes the lowest healthy indices, failed ones are the last.
-				const int32 Healthy = NChw - St.TrippedChillers;
-				E.bFailed = K >= Healthy; E.bRunning = !E.bFailed && K < St.ChillersRunning;
+				// The running count takes the lowest healthy numbers; which numbers are failed: FFacilityPlant::IsUnitFailed.
+				E.bFailed = Plant.IsUnitFailed(FFacilityPlant::EUnitBank::Chiller, K);
+				E.bRunning = !E.bFailed && Plant.HealthyRank(FFacilityPlant::EUnitBank::Chiller, K) < St.ChillersRunning;
 				ChillerEq.Add(S.Equipment.Num() - 1);
 			}
 			if (Plant.HasEconomizer())
@@ -254,7 +254,6 @@ FPlantDisplaySnapshot PlantDisplay::Build(const FFacilityPlant& Plant, const FPl
 		}
 		else
 		{
-			const int32 Tripped = Plant.GetTrippedDryCoolers(L.Id);
 			const TArray<FPlantDisplayUnit>& Units = L.Id == EPlantLoopId::Fws ? In.FwsDryCoolers : In.CwDryCoolers;
 			TArray<int32>& UnitEq = L.Id == EPlantLoopId::Fws ? FwsEq : CwEq;
 			for (int32 K = 0; K < L.Units; ++K)
@@ -263,7 +262,7 @@ FPlantDisplaySnapshot PlantDisplay::Build(const FFacilityPlant& Plant, const FPl
 				E.Loop = L.Id; E.Kind = EPlantEquipmentKind::DryCooler; E.Index = K;
 				E.CenterM = UnitPosition(X0, L, K, 0.65); E.SizeM = FVector(2.4, 1.2, 1.3);
 				Place(E, Units, K);
-				E.bFailed = K >= L.Units - Tripped;
+				E.bFailed = Plant.IsUnitFailed(L.Id == EPlantLoopId::Fws ? FFacilityPlant::EUnitBank::FwsDryCooler : FFacilityPlant::EUnitBank::CwDryCooler, K);
 				E.bRunning = !E.bFailed && (L.Id == EPlantLoopId::Fws ? St.FanRatio : St.CwDryCoolerHeatW > 0.0 ? 1.0 : 0.0) > 0.0;
 				UnitEq.Add(S.Equipment.Num() - 1);
 			}
@@ -273,8 +272,8 @@ FPlantDisplaySnapshot PlantDisplay::Build(const FFacilityPlant& Plant, const FPl
 				E.Loop = L.Id; E.Kind = EPlantEquipmentKind::TrimChiller; E.Index = K;
 				E.CenterM = UnitPosition(X0, L, L.Units + K, 0.9); E.SizeM = FVector(2.4, 1.2, 1.8);
 				Place(E, In.TrimChillers, K);
-				const int32 Healthy = NTrim - St.TrippedTrimChillers;
-				E.bFailed = K >= Healthy; E.bRunning = !E.bFailed && K < St.TrimRunning;
+				E.bFailed = Plant.IsUnitFailed(FFacilityPlant::EUnitBank::TrimChiller, K);
+				E.bRunning = !E.bFailed && Plant.HealthyRank(FFacilityPlant::EUnitBank::TrimChiller, K) < St.TrimRunning;
 				TrimEq.Add(S.Equipment.Num() - 1);
 			}
 		}

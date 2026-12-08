@@ -118,10 +118,11 @@ namespace VrgFault
 			else
 			{
 				const bool bFan = S.PlantKind == EPlantKind::DryCooler;
-				M.Options.Add(Make(EAction::PlantTripMore, bFan ? TEXT("팬 고장 1대 더") : TEXT("1대 고장"), {}, 0, bOn && S.PlantTripped < S.PlantUnits,
-					!bOn ? Off : S.PlantTripped >= S.PlantUnits ? FString(TEXT("모두 고장")) : FString()));
-				M.Options.Add(Make(EAction::PlantTripLess, bFan ? TEXT("팬 1대 복구") : TEXT("1대 복구"), {}, 0, bOn && S.PlantTripped > 0,
-					!bOn ? Off : S.PlantTripped == 0 ? FString(TEXT("고장 난 장비 없음")) : FString()));
+				// 2026-12-08: the aimed unit itself fails or is repaired (FFacilityPlant::PickFaultUnit).
+				M.Options.Add(Make(EAction::PlantTripMore, bFan ? TEXT("이 장비 팬 고장") : TEXT("이 장비 고장"), {}, 0, bOn && !S.bPlantFailed,
+					!bOn ? Off : S.bPlantFailed ? FString(TEXT("이미 고장")) : FString()));
+				M.Options.Add(Make(EAction::PlantTripLess, TEXT("이 장비 복구"), {}, 0, bOn && S.bPlantFailed,
+					!bOn ? Off : !S.bPlantFailed ? FString(TEXT("고장 아님")) : FString()));
 			}
 			M.Subtitle = FString::Printf(TEXT("%s%s"), *S.Detail,
 				S.PlantKind == EPlantKind::Pump || S.PlantKind == EPlantKind::Economizer ? (S.bPlantFailed ? TEXT(" · 고장") : TEXT(""))
