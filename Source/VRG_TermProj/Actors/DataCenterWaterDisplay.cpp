@@ -4,7 +4,7 @@
 #include "Actors/DataCenterSimulationActor.h"
 #include "Actors/RackThermalActor.h"
 #include "Actors/WaterDisplayActor.h"
-#include "DrawDebugHelpers.h"
+#include "Visualization/VrgSceneDraw.h"
 #include "HAL/PlatformTime.h"
 #include "Simulation/Core/SimUnits.h"
 
@@ -108,6 +108,6 @@ void ADataCenterSimulationActor::DrawWaterImpactOutlines() const
 	{
 		// Wet = cyan, tripped = orange, damaged = red (display colours, the states are W4's).
 		const FColor C = V.Phase >= 3 ? FColor(255, 40, 40) : V.Phase == 2 ? FColor(255, 150, 20) : FColor(60, 220, 255);
-		DrawDebugBox(World, SimUnits::MetersToUnreal(V.CenterM), SimUnits::MetersToUnreal(V.HalfM + FVector(.01)), V.Rotation, C, false, -1.0f, SDPG_World, V.Slot != INDEX_NONE ? 1.0f : 2.0f);
+		VrgSceneDraw::Box(World, SimUnits::MetersToUnreal(V.CenterM), SimUnits::MetersToUnreal(V.HalfM + FVector(.01)), V.Rotation, C, SDPG_World, V.Slot != INDEX_NONE ? 1.0f : 2.0f);
 	}
 }

@@ -16,6 +16,8 @@
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/PlayerInput.h"
 #include "Components/InputComponent.h"
+#include "Components/LineBatchComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
 #include "Camera/PlayerCameraManager.h"
 
@@ -171,6 +173,60 @@ bool FVrgFaultInteractionApply::RunTest(const FString&)
 	Done();
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVrgInteractionRuntimeOutlines, "VRG.Interaction.RuntimeOutlines",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+bool FVrgInteractionRuntimeOutlines::RunTest(const FString&)
+{
+	IConsoleVariable* DebugDraw = IConsoleManager::Get().FindConsoleVariable(TEXT("r.EnableDrawDebugHelpers"));
+	if (!TestNotNull(TEXT("engine debug draw switch"), DebugDraw)) return false;
+	const int32 PreviousDebugDraw = DebugDraw->GetInt();
+	const auto Priority = static_cast<EConsoleVariableFlags>(DebugDraw->GetFlags() & ECVF_SetByMask);
+	DebugDraw->Set(0, Priority);
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	World->UpdateWorldComponents(false, false);
+	World->SpawnActor<ARackThermalActor>(FVector(500, 0, 0), FRotator::ZeroRotator);
+	auto* Spine = World->SpawnActor<ASpineCabinetActor>(FVector(500, -250, 0), FRotator::ZeroRotator);
+	auto* Sim = World->SpawnActor<ADataCenterSimulationActor>();
+	Sim->bShowSummary = false;
+	auto* Controller = World->SpawnActor<ADataCenterDebugController>();
+	Controller->bFrameEquipmentOnStart = false;
+	ULineBatchComponent* LineBatch = World->GetLineBatcher(UWorld::ELineBatcherType::World);
+	if (TestNotNull(TEXT("world line batch"), LineBatch))
+	{
+		auto CountLines = [LineBatch](const FColor& Color)
+		{
+			int32 Count = 0;
+			for (const FBatchedLine& Line : LineBatch->BatchedLines)
+				if (Line.Color == FLinearColor(Color)) ++Count;
+			return Count;
+		};
+		Sim->EnterLayoutMode();
+		TestEqual(TEXT("rack selected in layout"), Controller->DemoSelectRacks(1), 1);
+		Controller->Tick(.016f);
+		TestEqual(TEXT("selected rack submits 12 green edges with debug drawing off"), CountLines(FColor::Green), 12);
+
+		LineBatch->Flush();
+		Sim->EnterSimulationMode();
+		Spine->SetPowered(false);
+		Controller->Tick(.016f);
+		const FColor FaultRed(235, 45, 45);
+		TestEqual(TEXT("fault submits 12 red edges with debug drawing off"), CountLines(FaultRed), 12);
+		TestEqual(TEXT("fault keeps its HUD tag"), Controller->GetFaultMarks().Num(), 1);
+
+		LineBatch->Flush();
+		Spine->SetPowered(true);
+		Controller->Tick(.016f);
+		TestEqual(TEXT("repaired equipment submits no red edges"), CountLines(FaultRed), 0);
+		TestTrue(TEXT("repaired equipment has no fault tag"), Controller->GetFaultMarks().IsEmpty());
+	}
+	Sim->EnterLayoutMode();
+	World->DestroyWorld(false);
+	DebugDraw->Set(PreviousDebugDraw, Priority);
+	return true;
+}
+
 // 2026-12-02 사용자: 메뉴를 고르려고 화살표를 누르면 카메라가 같이 움직였다(DefaultPawn 엔진 축: 위·아래 = 앞뒤, 좌·우 = 회전,
 // Space = 위로). 화살표·Space의 몫만 빠지고 W·E는 그대로인지 본다.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVrgFaultMenuKeysKeepCamera, "VRG.Interaction.FaultMenuKeysKeepCamera",

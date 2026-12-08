@@ -31,7 +31,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
-#include "DrawDebugHelpers.h"
+#include "Visualization/VrgSceneDraw.h"
 #include "Actors/FacilityPlantDisplayActor.h"
 #include "Visualization/PlantDisplay.h"
 #include "Engine/GameViewportClient.h"
@@ -126,15 +126,15 @@ void ADataCenterDebugController::DrawLayoutCellGrid() const
 		{
 			const double LineM = D.Min.X + I * StepM, XCm = SimUnits::MetersToCentimeters(LineM);
 			const bool bMajor = IsMajor(LineM);
-			DrawDebugLine(World, FVector(XCm, SimUnits::MetersToCentimeters(Y0), ZCm), FVector(XCm, SimUnits::MetersToCentimeters(Y1), ZCm),
-				bMajor ? MajorC : Minor, false, 0.0f, 0, bMajor ? 2.0f : 0.0f);
+			VrgSceneDraw::Line(World, FVector(XCm, SimUnits::MetersToCentimeters(Y0), ZCm), FVector(XCm, SimUnits::MetersToCentimeters(Y1), ZCm),
+				bMajor ? MajorC : Minor, 0, bMajor ? 2.0f : 0.0f);
 		}
 		for (int32 J = J0; J <= J1; ++J)
 		{
 			const double LineM = D.Min.Y + J * StepM, YCm = SimUnits::MetersToCentimeters(LineM);
 			const bool bMajor = IsMajor(LineM);
-			DrawDebugLine(World, FVector(SimUnits::MetersToCentimeters(X0), YCm, ZCm), FVector(SimUnits::MetersToCentimeters(X1), YCm, ZCm),
-				bMajor ? MajorC : Minor, false, 0.0f, 0, bMajor ? 2.0f : 0.0f);
+			VrgSceneDraw::Line(World, FVector(SimUnits::MetersToCentimeters(X0), YCm, ZCm), FVector(SimUnits::MetersToCentimeters(X1), YCm, ZCm),
+				bMajor ? MajorC : Minor, 0, bMajor ? 2.0f : 0.0f);
 		}
 		return;
 	}
@@ -3265,13 +3265,13 @@ void ADataCenterDebugController::DrawTargetHighlight() const
 	if (Rack == nullptr || World == nullptr) return;
 	const FQuat Rotation = Rack->GetActorQuat();
 	const FVector SizeCm = Rack->RackSizeM * 100.0;
-	DrawDebugBox(World, Rack->GetActorLocation() + Rack->GetActorUpVector() * .5 * SizeCm.Z, .5 * SizeCm, Rotation, FColor::Green, false, 0.0f, 0, 1.5f);
+	VrgSceneDraw::Box(World, Rack->GetActorLocation() + Rack->GetActorUpVector() * .5 * SizeCm.Z, .5 * SizeCm, Rotation, FColor::Green, 0, 1.5f);
 	double BottomM = 0.0, HeightM = 0.0;
 	if (SelectedSledIndex != INDEX_NONE) Rack->GetSlotHeightRangeM(SelectedSledIndex, BottomM, HeightM);
 	if (HeightM > 0.0)
 	{
 		const FVector SlotCentre = Rack->GetActorLocation() + Rack->GetActorUpVector() * (BottomM + .5 * HeightM) * 100.0;
-		DrawDebugBox(World, SlotCentre, FVector(.5 * SizeCm.X + 2.0, .5 * SizeCm.Y + 2.0, .5 * HeightM * 100.0), Rotation, FColor::Yellow, false, 0.0f, 0, 2.0f);
+		VrgSceneDraw::Box(World, SlotCentre, FVector(.5 * SizeCm.X + 2.0, .5 * SizeCm.Y + 2.0, .5 * HeightM * 100.0), Rotation, FColor::Yellow, 0, 2.0f);
 	}
 }
 
@@ -3419,8 +3419,8 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 		if (const AActor* H = HoveredPlaceable.Get(); H != nullptr && PlaceableBoxM(H, SizeM))
 		{
 			const FVector HalfCm = SizeM * 50.0;
-			DrawDebugBox(GetWorld(), H->GetActorTransform().TransformPosition(FVector(0, 0, HalfCm.Z)), HalfCm * H->GetActorScale3D().GetAbs(),
-				H->GetActorQuat(), Grabbed.IsValid() ? FColor::Orange : FColor::Cyan, false, 0.0f, 0, 2.0f);
+			VrgSceneDraw::Box(GetWorld(), H->GetActorTransform().TransformPosition(FVector(0, 0, HalfCm.Z)), HalfCm * H->GetActorScale3D().GetAbs(),
+				H->GetActorQuat(), Grabbed.IsValid() ? FColor::Orange : FColor::Cyan, 0, 2.0f);
 		}
 		// Barrier gizmo: hover highlight from the cursor, then the handles. A blocked live edit shows the box red.
 		{
@@ -3428,8 +3428,8 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 			GizmoHoverAxis = !GizmoDrag.bActive && GetLayoutGizmoTarget() && MouseRay(GizmoEye, GizmoDir, GizmoScreen)
 				? PickLayoutGizmoAxis(GizmoScreen) : INDEX_NONE;
 			if (const ALayoutBarrierActor* Edited = GizmoDrag.bActive ? GizmoDrag.Target.Get() : nullptr; Edited && IsLayoutGizmoBlocked())
-				DrawDebugBox(GetWorld(), Edited->GetActorTransform().TransformPosition(FVector(0, 0, 50.0)), FVector(50.0) * Edited->GetActorScale3D().GetAbs(),
-					Edited->GetActorQuat(), FColor::Red, false, 0.0f, 0, 4.0f);
+				VrgSceneDraw::Box(GetWorld(), Edited->GetActorTransform().TransformPosition(FVector(0, 0, 50.0)), FVector(50.0) * Edited->GetActorScale3D().GetAbs(),
+					Edited->GetActorQuat(), FColor::Red, 0, 4.0f);
 			DrawLayoutGizmo();
 		}
 		const bool bPreviewBlocked = IsLayoutDragPreviewBlocked();
@@ -3437,24 +3437,24 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 		if (GetLayoutRowSnapGuide(GuideStart, GuideEnd))
 		{
 			const FColor GuideColor = bPreviewBlocked ? FColor::Red : FColor::Cyan;
-			DrawDebugLine(GetWorld(), GuideStart, GuideEnd, GuideColor, false, 0.0f, 0, 2.0f);
+			VrgSceneDraw::Line(GetWorld(), GuideStart, GuideEnd, GuideColor, 0, 2.0f);
 			// Existing destination box shows orientation; this tether marks its origin on the rear guide.
 			const FVector Along = (GuideEnd - GuideStart).GetSafeNormal2D();
 			const FVector RearPoint = GuideStart + Along * FVector::DotProduct(DragPreviewCm - GuideStart, Along);
-			DrawDebugLine(GetWorld(), RearPoint, DragPreviewCm, GuideColor, false, 0.0f, 0, 2.0f);
+			VrgSceneDraw::Line(GetWorld(), RearPoint, DragPreviewCm, GuideColor, 0, 2.0f);
 		}
 		for (const AActor* Selected : GetSelectedLayoutActors())
 		{
 			if (!PlaceableBoxM(Selected, SizeM)) continue;
 			const FVector HalfCm = SizeM * 50.0;
-			DrawDebugBox(GetWorld(), Selected->GetActorTransform().TransformPosition(FVector(0, 0, HalfCm.Z)),
-				HalfCm * Selected->GetActorScale3D().GetAbs(), Selected->GetActorQuat(), FColor::Green, false, 0.0f, 0, 3.0f);
+			VrgSceneDraw::Box(GetWorld(), Selected->GetActorTransform().TransformPosition(FVector(0, 0, HalfCm.Z)),
+				HalfCm * Selected->GetActorScale3D().GetAbs(), Selected->GetActorQuat(), FColor::Green, 0, 3.0f);
 			if (IsLayoutDragging() && bDragMoved)
 			{
 				FTransform Proposed;
 				if (GetLayoutDragPreviewTransform(Selected, Proposed))
-					DrawDebugBox(GetWorld(), Proposed.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)),
-						HalfCm * Proposed.GetScale3D().GetAbs(), Proposed.GetRotation(), bPreviewBlocked ? FColor::Red : FColor::Orange, false, 0.0f, 0, 3.0f);
+					VrgSceneDraw::Box(GetWorld(), Proposed.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)),
+						HalfCm * Proposed.GetScale3D().GetAbs(), Proposed.GetRotation(), bPreviewBlocked ? FColor::Red : FColor::Orange, 0, 3.0f);
 			}
 		}
 
@@ -3465,8 +3465,8 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 		{
 			FTransform AdditionPreview;
 			if (GetRackAdditionPreview(AdditionPreview, SizeM, I))
-				DrawDebugBox(GetWorld(), AdditionPreview.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)),
-					SizeM * 50.0 * AdditionPreview.GetScale3D().GetAbs(), AdditionPreview.GetRotation(), AdditionColor, false, 0.0f, 0, 3.0f);
+				VrgSceneDraw::Box(GetWorld(), AdditionPreview.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)),
+					SizeM * 50.0 * AdditionPreview.GetScale3D().GetAbs(), AdditionPreview.GetRotation(), AdditionColor, 0, 3.0f);
 		}
 		// S8 F8-2: the automatic units this first addition of a kind turns into actors.
 		if (bAddingPlant && PlantDuplicationMembers.IsEmpty())
@@ -3474,8 +3474,8 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 			TArray<FPlantEquipmentRecord> Converted; FString Reason;
 			if (const ADataCenterSimulationActor* Sim = FindSimActor(); Sim && Sim->CaptureAutomaticPlantUnits(PlantAdditionKind, Converted, Reason))
 				for (const FPlantEquipmentRecord& R : Converted)
-					DrawDebugBox(GetWorld(), R.Transform.TransformPosition(FVector(0, 0, R.SizeM.Z * 50.0)), R.SizeM * 50.0, R.Transform.GetRotation(),
-						FColor::Cyan, false, 0.0f, 0, 2.0f);
+					VrgSceneDraw::Box(GetWorld(), R.Transform.TransformPosition(FVector(0, 0, R.SizeM.Z * 50.0)), R.SizeM * 50.0, R.Transform.GetRotation(),
+						FColor::Cyan, 0, 2.0f);
 		}
 	}
 	else
@@ -3582,22 +3582,22 @@ void ADataCenterDebugController::UpdateFaultInteraction()
 	const FFaultTargetRef& T = Fault.Target;
 	if (!World || Fault.Menu.IsEmpty()) return;
 	if (T.Kind == VrgFault::ETargetKind::PipeSite && Sim->GetLiveLeakSites().IsValidIndex(T.Site))
-		DrawDebugSphere(World, SimUnits::MetersToUnreal(Sim->GetLiveLeakSites()[T.Site].PositionM), 8.f, 10, Mark, false, -1.f, SDPG_Foreground, 1.5f);
+		VrgSceneDraw::Sphere(World, SimUnits::MetersToUnreal(Sim->GetLiveLeakSites()[T.Site].PositionM), 8.f, 10, Mark, SDPG_Foreground, 1.5f);
 	else if (AActor* A = T.Actor.Get())
 	{
 		FVector SizeM;
 		if (PlaceableBoxM(A, SizeM))
 		{
 			const FTransform X = A->GetActorTransform();
-			DrawDebugBox(World, X.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)), FVector(SizeM.X * 50.0, SizeM.Y * 50.0, SizeM.Z * 50.0) * X.GetScale3D(),
-				X.GetRotation(), Mark, false, -1.f, SDPG_World, 2.f);
+			VrgSceneDraw::Box(World, X.TransformPosition(FVector(0, 0, SizeM.Z * 50.0)), FVector(SizeM.X * 50.0, SizeM.Y * 50.0, SizeM.Z * 50.0) * X.GetScale3D(),
+				X.GetRotation(), Mark, SDPG_World, 2.f);
 		}
 		if (T.Kind == VrgFault::ETargetKind::Rack && Sim->GetLiveLeakSites().IsValidIndex(T.TrayBaseSite))
 		{
 			const int32 PartIdx = Fault.Menu.FindOption(VrgFault::EAction::RackPart);
 			const int32 Site = T.TrayBaseSite + (PartIdx == INDEX_NONE ? VrgFault::DefaultRackPart : Fault.Menu.Options[PartIdx].Value);
 			if (Sim->GetLiveLeakSites().IsValidIndex(Site))
-				DrawDebugSphere(World, SimUnits::MetersToUnreal(Sim->GetLiveLeakSites()[Site].PositionM), 6.f, 8, FColor::Yellow, false, -1.f, SDPG_Foreground);
+				VrgSceneDraw::Sphere(World, SimUnits::MetersToUnreal(Sim->GetLiveLeakSites()[Site].PositionM), 6.f, 8, FColor::Yellow, SDPG_Foreground);
 		}
 	}
 	else if (T.Kind == VrgFault::ETargetKind::PlantUnit)
@@ -3605,7 +3605,7 @@ void ADataCenterDebugController::UpdateFaultInteraction()
 			if (PD->GetSnapshot().Equipment.IsValidIndex(T.PlantEquip))
 			{
 				const auto& E = PD->GetSnapshot().Equipment[T.PlantEquip];
-				DrawDebugBox(World, SimUnits::MetersToUnreal(E.CenterM), SimUnits::MetersToUnreal(.5 * E.SizeM), E.Rotation, Mark, false, -1.f, SDPG_World, 2.f);
+				VrgSceneDraw::Box(World, SimUnits::MetersToUnreal(E.CenterM), SimUnits::MetersToUnreal(.5 * E.SizeM), E.Rotation, Mark, SDPG_World, 2.f);
 			}
 }
 
@@ -3660,7 +3660,7 @@ void ADataCenterDebugController::UpdateFaultMarks()
 			}
 	const FColor Red(235, 45, 45);
 	for (const FFaultMark& M : FaultMarks)
-		DrawDebugBox(World, M.CenterCm, M.ExtentCm, M.Rotation, Red, false, -1.f, SDPG_World, 3.f);
+		VrgSceneDraw::Box(World, M.CenterCm, M.ExtentCm, M.Rotation, Red, SDPG_World, 3.f);
 }
 
 FString ADataCenterDebugController::GetFaultToast() const
@@ -4226,7 +4226,7 @@ void ADataCenterDebugController::UpdateLeakTool()
 		const bool bOpen = Sim->GetLiveLeakHoleDiameterM(I) > 0.0;
 		if (Sites[I].InternalSite != INDEX_NONE && !bOpen && I != LeakToolAimed) continue;
 		const FColor Color = I == LeakToolAimed ? FColor::Yellow : bOpen ? FColor::Red : FColor(150, 150, 150);
-		DrawDebugSphere(World, SimUnits::MetersToUnreal(Sites[I].PositionM), I == LeakToolAimed ? 12.f : 6.f, 8, Color, false, -1.f, SDPG_Foreground);
+		VrgSceneDraw::Sphere(World, SimUnits::MetersToUnreal(Sites[I].PositionM), I == LeakToolAimed ? 12.f : 6.f, 8, Color, SDPG_Foreground);
 	}
 	if (GEngine)
 	{

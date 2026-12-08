@@ -3,7 +3,7 @@
 #include "Actors/DataCenterSimulationActor.h"
 #include "Actors/AirFieldDebugActor.h"
 #include "Simulation/Core/SimUnits.h"
-#include "DrawDebugHelpers.h"
+#include "Visualization/VrgSceneDraw.h"
 #include "EngineUtils.h"
 
 namespace
@@ -696,53 +696,53 @@ void ADataCenterDebugController::DrawRoomCeilings() const
 		{
 			const auto Lo=P.MinXYM+P.Holes[J].LocalMinXYM,Hi=P.MinXYM+P.Holes[J].LocalMaxXYM;
 			const FVector V[]={FVector(Lo.X,Lo.Y,P.HeightM),FVector(Hi.X,Lo.Y,P.HeightM),FVector(Hi.X,Hi.Y,P.HeightM),FVector(Lo.X,Hi.Y,P.HeightM)};
-			for(int32 K=0;K<4;++K) DrawDebugLine(GetWorld(),SimUnits::MetersToUnreal(V[K]),SimUnits::MetersToUnreal(V[(K+1)%4]),FColor::Cyan,false,0,1,2);
+			for(int32 K=0;K<4;++K) VrgSceneDraw::Line(GetWorld(),SimUnits::MetersToUnreal(V[K]),SimUnits::MetersToUnreal(V[(K+1)%4]),FColor::Cyan,1,2);
 			const auto& Open=Plan.OpenCells[J];
 			const FBox B(Bounds.Min+FVector(Open.Min.X,Open.Min.Y,Plan.MinCell.Z)*GP.CellSizeM,
 				Bounds.Min+FVector(Open.Max.X,Open.Max.Y,Plan.MaxCellExclusive.Z)*GP.CellSizeM);
 			// Front-depth lines only: no collision/selection primitive, no clearing another solid owner.
-			DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor(220,100,255),false,0,1,3);
+			VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor(220,100,255),1,3);
 		}
 	};
 	for(int32 I=0;I<Plans.Num();++I)
 	{
 		const auto& P=Sim->GetRoomCeilingPlates()[I]; const auto& B=Plans[I].ActualBoundsM;
-		DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor(255,165,0),false,-1,0,1);
+		VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor(255,165,0),0,1);
 		const FVector V[]={FVector(P.MinXYM.X,P.MinXYM.Y,P.HeightM),FVector(P.MaxXYM.X,P.MinXYM.Y,P.HeightM),
 			FVector(P.MaxXYM.X,P.MaxXYM.Y,P.HeightM),FVector(P.MinXYM.X,P.MaxXYM.Y,P.HeightM)};
-		for(int32 J=0;J<4;++J) DrawDebugLine(GetWorld(),SimUnits::MetersToUnreal(V[J]),SimUnits::MetersToUnreal(V[(J+1)%4]),FColor::Cyan,false,-1,0,1);
+		for(int32 J=0;J<4;++J) VrgSceneDraw::Line(GetWorld(),SimUnits::MetersToUnreal(V[J]),SimUnits::MetersToUnreal(V[(J+1)%4]),FColor::Cyan,0,1);
 		DrawHoles(P,Plans[I]);
 	}
 	const auto SelectedPlates=GetSelectedRoomCeilingIndices();
 	for(int32 I:SelectedPlates)
 	{
 		const auto& B=Plans[I].ActualBoundsM;
-		DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor::Green,false,0,1,4);
+		VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor::Green,1,4);
 	}
 	const int32 Selected=GetSelectedRoomCeilingIndex();
 	if(Plans.IsValidIndex(Selected))
 	{
 		const auto& B=Plans[Selected].ActualBoundsM;
 		// Selected box last/thicker, so identical unselected plates do not hide the highlight. Display only.
-		DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor::Green,false,-1,0,3);
+		VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(B.GetCenter()),SimUnits::MetersToUnreal(B.GetExtent()),FColor::Green,0,3);
 		const auto& P=CeilingDragCorner==INDEX_NONE ? Sim->GetRoomCeilingPlates()[Selected] : CeilingDragPreview;
 		const FColor Color=CeilingDragCorner==INDEX_NONE ? FColor::Green : bCeilingPreviewValid ? FColor(255,165,0) : FColor::Red;
 		const int32 Order[]={0,1,3,2,0};
 		for(int32 I=0;I<4;++I)
 		{
-			DrawDebugLine(GetWorld(),CeilingCornerCm(P,Order[I]),CeilingCornerCm(P,Order[I+1]),Color,false,0,1,3);
-			if(!bRoomCeilingHoleEditing && SelectedPlates.Num()==1) DrawDebugPoint(GetWorld(),CeilingCornerCm(P,I),16,Color,false,0,1); // Existing room handle UI pixels.
+			VrgSceneDraw::Line(GetWorld(),CeilingCornerCm(P,Order[I]),CeilingCornerCm(P,Order[I+1]),Color,1,3);
+			if(!bRoomCeilingHoleEditing && SelectedPlates.Num()==1) VrgSceneDraw::Point(GetWorld(),CeilingCornerCm(P,I),16,Color,1); // Existing room handle UI pixels.
 		}
 		const FVector Top=CeilingCornerCm(P,RoomHeightHandle), Bottom(Top.X,Top.Y,0);
-		if(!bRoomCeilingHoleEditing && SelectedPlates.Num()==1) DrawDebugDirectionalArrow(GetWorld(),Bottom,Top,20.f,Color,false,0,1,2.f); // Existing room UI arrow20cm, not geometry.
-		if(!bRoomCeilingHoleEditing && SelectedPlates.Num()==1) DrawDebugPoint(GetWorld(),Top,16,Color,false,0,1);
+		if(!bRoomCeilingHoleEditing && SelectedPlates.Num()==1) VrgSceneDraw::DirectionalArrow(GetWorld(),Bottom,Top,20.f,Color,1,2.f); // Existing room UI arrow20cm, not geometry.
+		if(!bRoomCeilingHoleEditing && SelectedPlates.Num()==1) VrgSceneDraw::Point(GetWorld(),Top,16,Color,1);
 		const auto SelectedHoles=GetSelectedRoomCeilingHoleIndices();
 		for(int32 I:SelectedHoles)
 		{
 			const auto& Plan=Plans[Selected]; const auto& O=Plan.OpenCells[I];
 			const FBox SelectedHoleBounds(Bounds.Min+FVector(O.Min.X,O.Min.Y,Plan.MinCell.Z)*GP.CellSizeM,
 				Bounds.Min+FVector(O.Max.X,O.Max.Y,Plan.MaxCellExclusive.Z)*GP.CellSizeM);
-			DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(SelectedHoleBounds.GetCenter()),SimUnits::MetersToUnreal(SelectedHoleBounds.GetExtent()),FColor::Green,false,0,1,5);
+			VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(SelectedHoleBounds.GetCenter()),SimUnits::MetersToUnreal(SelectedHoleBounds.GetExtent()),FColor::Green,1,5);
 		}
 		const int32 Hole=GetSelectedRoomCeilingHoleIndex();
 		if(Hole!=INDEX_NONE && SelectedHoles.Num()==1)
@@ -750,8 +750,8 @@ void ADataCenterDebugController::DrawRoomCeilings() const
 			const auto Handle=HoleHandlePlate(P,Hole);
 			for(int32 I=0;I<4;++I)
 			{
-				DrawDebugLine(GetWorld(),CeilingCornerCm(Handle,Order[I]),CeilingCornerCm(Handle,Order[I+1]),Color,false,0,1,5);
-				DrawDebugPoint(GetWorld(),CeilingCornerCm(Handle,I),16,Color,false,0,1);
+				VrgSceneDraw::Line(GetWorld(),CeilingCornerCm(Handle,Order[I]),CeilingCornerCm(Handle,Order[I+1]),Color,1,5);
+				VrgSceneDraw::Point(GetWorld(),CeilingCornerCm(Handle,I),16,Color,1);
 			}
 			TArray<FRoomCeilingPlan> HolePlans;
 			if(VrgRoomAirDomain::BuildCeilingPlans(Sim->GetRoomAirDomain(),{P},GP,Bounds,HolePlans,Reason))
@@ -759,7 +759,7 @@ void ADataCenterDebugController::DrawRoomCeilings() const
 				const auto& Plan=HolePlans[0]; const auto& O=Plan.OpenCells[Hole];
 				const FBox Highlight(Bounds.Min+FVector(O.Min.X,O.Min.Y,Plan.MinCell.Z)*GP.CellSizeM,
 					Bounds.Min+FVector(O.Max.X,O.Max.Y,Plan.MaxCellExclusive.Z)*GP.CellSizeM);
-				DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(Highlight.GetCenter()),SimUnits::MetersToUnreal(Highlight.GetExtent()),Color,false,0,1,5);
+				VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(Highlight.GetCenter()),SimUnits::MetersToUnreal(Highlight.GetExtent()),Color,1,5);
 			}
 		}
 
@@ -767,7 +767,7 @@ void ADataCenterDebugController::DrawRoomCeilings() const
 		if(CeilingDragCorner!=INDEX_NONE && CeilingDragHole==INDEX_NONE && VrgRoomAirDomain::BuildCeilingPlans(Sim->GetRoomAirDomain(),{P},GP,Bounds,PreviewPlans,Reason))
 		{
 			const auto& Actual=PreviewPlans[0].ActualBoundsM;
-			DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(Actual.GetCenter()),SimUnits::MetersToUnreal(Actual.GetExtent()),Color,false,0,1,3);
+			VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(Actual.GetCenter()),SimUnits::MetersToUnreal(Actual.GetExtent()),Color,1,3);
 			DrawHoles(P,PreviewPlans[0]);
 		}
 	}
@@ -779,8 +779,8 @@ void ADataCenterDebugController::DrawRoomCeilings() const
 		for(int32 I:CeilingDragItems)
 		{
 			const auto& P=CeilingDragPlatesPreview[I]; const int32 Order[]={0,1,3,2,0};
-			for(int32 J=0;J<4;++J) DrawDebugLine(GetWorld(),CeilingCornerCm(P,Order[J]),CeilingCornerCm(P,Order[J+1]),Color,false,0,1,5);
-			if(bPlan) { const auto& Box=GroupPlans[I].ActualBoundsM; DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(Box.GetCenter()),SimUnits::MetersToUnreal(Box.GetExtent()),Color,false,0,1,5); DrawHoles(P,GroupPlans[I]); }
+			for(int32 J=0;J<4;++J) VrgSceneDraw::Line(GetWorld(),CeilingCornerCm(P,Order[J]),CeilingCornerCm(P,Order[J+1]),Color,1,5);
+			if(bPlan) { const auto& Box=GroupPlans[I].ActualBoundsM; VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(Box.GetCenter()),SimUnits::MetersToUnreal(Box.GetExtent()),Color,1,5); DrawHoles(P,GroupPlans[I]); }
 		}
 	}
 
@@ -792,10 +792,10 @@ void ADataCenterDebugController::DrawRoomCeilings() const
 		for(int32 I:CeilingDragItems)
 		{
 			const auto Handle=HoleHandlePlate(Parent,I); const int32 Order[]={0,1,3,2,0};
-			for(int32 J=0;J<4;++J) DrawDebugLine(GetWorld(),CeilingCornerCm(Handle,Order[J]),CeilingCornerCm(Handle,Order[J+1]),Color,false,0,1,5);
+			for(int32 J=0;J<4;++J) VrgSceneDraw::Line(GetWorld(),CeilingCornerCm(Handle,Order[J]),CeilingCornerCm(Handle,Order[J+1]),Color,1,5);
 			if(bPlan) { const auto& Plan=GroupPlans[0]; const auto& O=Plan.OpenCells[I];
 				const FBox Box(Bounds.Min+FVector(O.Min.X,O.Min.Y,Plan.MinCell.Z)*GP.CellSizeM,Bounds.Min+FVector(O.Max.X,O.Max.Y,Plan.MaxCellExclusive.Z)*GP.CellSizeM);
-				DrawDebugBox(GetWorld(),SimUnits::MetersToUnreal(Box.GetCenter()),SimUnits::MetersToUnreal(Box.GetExtent()),Color,false,0,1,5); }
+				VrgSceneDraw::Box(GetWorld(),SimUnits::MetersToUnreal(Box.GetCenter()),SimUnits::MetersToUnreal(Box.GetExtent()),Color,1,5); }
 		}
 	}
 
@@ -810,15 +810,15 @@ void ADataCenterDebugController::DrawRoomBounds() const
 	const int32 Order[] = {0, 1, 3, 2, 0};
 	for (int32 I = 0; I < 4; ++I)
 	{
-		DrawDebugLine(GetWorld(), RoomCornerCm(S, Order[I]), RoomCornerCm(S, Order[I+1]), Color, false, 0, 1, 3);
-		DrawDebugPoint(GetWorld(), RoomCornerCm(S, I), 16.f, Color, false, 0, 1); // UI pixels.
+		VrgSceneDraw::Line(GetWorld(), RoomCornerCm(S, Order[I]), RoomCornerCm(S, Order[I+1]), Color, 1, 3);
+		VrgSceneDraw::Point(GetWorld(), RoomCornerCm(S, I), 16.f, Color, 1); // UI pixels.
 	}
 	const FVector Top=RoomCornerCm(S,RoomHeightHandle), Bottom(Top.X,Top.Y,0);
-	if(!bRoomCeilingHoleEditing) DrawDebugDirectionalArrow(GetWorld(),Bottom,Top,20.f,Color,false,0,1,2.f); // UI arrow20cm, not physical geometry.
-	DrawDebugPoint(GetWorld(),Top,16.f,Color,false,0,1);
+	if(!bRoomCeilingHoleEditing) VrgSceneDraw::DirectionalArrow(GetWorld(),Bottom,Top,20.f,Color,1,2.f); // UI arrow20cm, not physical geometry.
+	VrgSceneDraw::Point(GetWorld(),Top,16.f,Color,1);
 	for (int32 I=0;I<4;++I)
 	{
 		FVector A=RoomCornerCm(S,Order[I]), B=RoomCornerCm(S,Order[I+1]); A.Z=B.Z=Top.Z;
-		DrawDebugLine(GetWorld(),A,B,Color,false,0,1,2.f); // Ceiling range guide only; no solid plate.
+		VrgSceneDraw::Line(GetWorld(),A,B,Color,1,2.f); // Ceiling range guide only; no solid plate.
 	}
 }

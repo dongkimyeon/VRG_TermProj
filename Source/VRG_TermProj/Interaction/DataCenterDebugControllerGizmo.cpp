@@ -7,7 +7,7 @@
 #include "Actors/DataCenterSimulationActor.h"
 #include "Actors/LayoutBarrierActor.h"
 
-#include "DrawDebugHelpers.h"
+#include "Visualization/VrgSceneDraw.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "UnrealClient.h"
@@ -277,17 +277,17 @@ void ADataCenterDebugController::DrawLayoutGizmo() const
 		{
 			FVector U, V;
 			Dir.FindBestAxisVectors(U, V);
-			DrawDebugCircle(GetWorld(), PivotCm, LengthCm * .8, 48, Color, false, 0.0f, Front, 2.5f, U, V, false);
+			VrgSceneDraw::Circle(GetWorld(), PivotCm, LengthCm * .8, 48, Color, Front, 2.5f, U, V);
 		}
 		else if (GizmoMode == ELayoutGizmoMode::Translate)
 		{
-			DrawDebugDirectionalArrow(GetWorld(), PivotCm, PivotCm + Dir * LengthCm, LengthCm * .2, Color, false, 0.0f, Front, 3.0f);
+			VrgSceneDraw::DirectionalArrow(GetWorld(), PivotCm, PivotCm + Dir * LengthCm, LengthCm * .2, Color, Front, 3.0f);
 		}
 		else
 		{
-			DrawDebugLine(GetWorld(), PivotCm, PivotCm + Dir * LengthCm, Color, false, 0.0f, Front, 3.0f);
-			DrawDebugBox(GetWorld(), PivotCm + Dir * LengthCm, FVector(LengthCm * .06), Target ? Target->GetActorQuat() : FQuat::Identity,
-				Color, false, 0.0f, Front, 3.0f);
+			VrgSceneDraw::Line(GetWorld(), PivotCm, PivotCm + Dir * LengthCm, Color, Front, 3.0f);
+			VrgSceneDraw::Box(GetWorld(), PivotCm + Dir * LengthCm, FVector(LengthCm * .06), Target ? Target->GetActorQuat() : FQuat::Identity,
+				Color, Front, 3.0f);
 		}
 	}
 }

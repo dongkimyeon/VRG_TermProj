@@ -2,7 +2,7 @@
 #include "Actors/DataCenterRoomActor.h"
 #include "Actors/RackThermalActor.h"
 #include "Simulation/Core/SimUnits.h"
-#include "DrawDebugHelpers.h"
+#include "Visualization/VrgSceneDraw.h"
 
 namespace
 {
@@ -150,6 +150,6 @@ void ADataCenterSimulationActor::DrawRackLeakStatus(int32 Index) const
 		for (int32 C = 0; C < 4; ++C)
 			Corners[C] = T.TransformPosition(SimUnits::MetersToUnreal(FVector(.5 * Rack->RackSizeM.X, (C == 0 || C == 3 ? -.5 : .5) * Rack->RackSizeM.Y,
 				Slot.BottomZM + (C >= 2 ? Slot.HeightM : 0.0))));
-		for (int32 C = 0; C < 4; ++C) DrawDebugLine(GetWorld(), Corners[C], Corners[(C + 1) % 4], W.HeldM3[S] > 0 ? FColor::Cyan : FColor(190, 120, 255), false, -1.f, SDPG_Foreground, 2.f);
+		for (int32 C = 0; C < 4; ++C) VrgSceneDraw::Line(GetWorld(), Corners[C], Corners[(C + 1) % 4], W.HeldM3[S] > 0 ? FColor::Cyan : FColor(190, 120, 255), SDPG_Foreground, 2.f);
 	}
 }
