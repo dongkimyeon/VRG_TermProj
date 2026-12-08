@@ -94,19 +94,37 @@ bool FIndoorGeometry::HasDirectPath(const FUniformAirGrid& Grid, const FVector& 
 	return false;
 }
 
+namespace
+{
+	TOptional<double> ZoneAlpha(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, int32 Band)
+	{
+		if (Band < 0 || Band >= IndoorOctaves || !FMath::IsFinite(Zone.SurfaceM2) || !(Zone.SurfaceM2 > 0.0)
+			|| !(Zone.EquipmentSurfaceM2 >= 0.0 && Zone.EquipmentSurfaceM2 <= Zone.SurfaceM2) || !Absorption.IsValid()) return {};
+		return FMath::Lerp(Absorption.Shell[Band], Absorption.Equipment[Band], Zone.EquipmentSurfaceM2 / Zone.SurfaceM2);
+	}
+}
+
+TOptional<double> IndoorAbsorptionAreaM2(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, int32 Band)
+{
+	const TOptional<double> Alpha = ZoneAlpha(Zone, Absorption, Band);
+	return Alpha.IsSet() ? TOptional<double>(Zone.SurfaceM2 * *Alpha) : TOptional<double>();
+}
+
+TOptional<double> IndoorDiffuseGainBand(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, int32 Band)
+{
+	const TOptional<double> AlphaOpt = ZoneAlpha(Zone, Absorption, Band);
+	if (!AlphaOpt.IsSet() || *AlphaOpt <= 0.0) return {}; // no steady diffuse field in a lossless enclosure
+	const double Alpha = *AlphaOpt;
+	const double Gain = 4.0 * (1.0 - Alpha) / (Zone.SurfaceM2 * Alpha);
+	return FMath::IsFinite(Gain) ? TOptional<double>(Gain) : TOptional<double>();
+}
+
 TOptional<double> IndoorDiffuseGain(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, const FSourceProfile* Spectrum)
 {
 	if (!FMath::IsFinite(Zone.SurfaceM2) || !(Zone.SurfaceM2 > 0.0)
 		|| !(Zone.EquipmentSurfaceM2 >= 0.0 && Zone.EquipmentSurfaceM2 <= Zone.SurfaceM2) || !Absorption.IsValid())
 		return {};
-	const double EquipmentFraction = Zone.EquipmentSurfaceM2 / Zone.SurfaceM2;
-	const auto GainAt = [&](int32 Band) -> TOptional<double>
-	{
-		const double Alpha = FMath::Lerp(Absorption.Shell[Band], Absorption.Equipment[Band], EquipmentFraction);
-		if (Alpha <= 0.0) return {}; // no steady diffuse field in a lossless enclosure
-		const double Gain = 4.0 * (1.0 - Alpha) / (Zone.SurfaceM2 * Alpha);
-		return FMath::IsFinite(Gain) ? TOptional<double>(Gain) : TOptional<double>();
-	};
+	const auto GainAt = [&](int32 Band) { return IndoorDiffuseGainBand(Zone, Absorption, Band); };
 	if (!Spectrum) return GainAt(4); // effective broadband 1 kHz
 	constexpr double Frequencies[IndoorOctaves] = {63, 125, 250, 500, 1000, 2000, 4000, 8000};
 	if (!Spectrum->IsValid() || Spectrum->FrequenciesHz.Num() != IndoorOctaves) return {};

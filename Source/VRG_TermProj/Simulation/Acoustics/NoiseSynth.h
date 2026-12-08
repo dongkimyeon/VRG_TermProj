@@ -11,12 +11,14 @@
 //    없어 1~4 kHz 중심의 추정값. 팬 소음은 BPF와 배음의 순음 + 광대역이 일반적이고(Wikibooks Noise from Cooling Fans),
 //    BPF 순음이 다른 성분보다 10 dB 이상 클 수 있다(US 8,292,593).
 //  - CRAH = Liebert PCW PW035 PWL 옥타브(모델 프로필과 같은 표), 드라이쿨러 = Airedale DR95 모양(모델 N3 프로필).
-//  - CDU = 공개 스펙트럼 없음: 모터 전자기 웅(120 Hz)과 펌프 깃 통과음(추정)을 얹은 추정 모양.
+//  - 벽 너머 = 서버 팬 + CRAH 모양에서 Rw 50 벽 투과손실(NoiseEnvelope)을 뺀 모양(고음이 더 많이 막힘).
 #include "CoreMinimal.h"
 
 namespace VrgNoise
 {
-enum class EListenerSound : uint8 { ServerFan, Crah, Cdu, DryCooler, Count };
+// 2026-12-02 user decision: fan noise only (server fans, CRAH, drycooler); Envelope = fan noise heard through the
+// building walls/roof (muffled: the wall stops the highs more than the lows).
+enum class EListenerSound : uint8 { ServerFan, Crah, DryCooler, Envelope, Count };
 
 struct FSoundTimbre
 {

@@ -28,6 +28,7 @@
 #include "Simulation/Acoustics/NoiseOutdoorPropagation.h"
 #include "Simulation/Acoustics/NoiseIndoor.h"
 #include "Simulation/Acoustics/NoiseListener.h"
+#include "Simulation/Acoustics/NoiseEnvelope.h"
 #include "Simulation/Acoustics/NoiseLayout.h"
 #include "Simulation/Acoustics/NoiseMonitoring.h"
 #include "DataCenterSimulationActor.generated.h"
@@ -399,11 +400,14 @@ public:
 	// radius instead of left out (counted in ClampedNearSources). False until the indoor model has been built.
 	void SetNoiseListenerActive(bool bActive) { bNoiseListenerWanted = bActive; }
 	bool IsNoiseListenerActive() const { return bNoiseListenerWanted; }
-	// Outside the room's air domain the listener hears the drycoolers through the N3 outdoor path (atmosphere,
-	// ground, screens, reflections, DR95-shaped octaves), the same terms as a boundary receiver, while the plant runs.
-	// Indoor equipment is not heard outside (no building envelope transmission) and drycoolers are not heard inside.
+	// Fan equipment only (user decision 2026-12-02): rack/spine server fans and CRAHs indoors, drycoolers outdoors
+	// (no CDU, chiller or pump). Outside the room's air domain the drycoolers come through the N3 outdoor path
+	// (atmosphere, ground, screens, reflections, DR95 octaves; same terms as a boundary receiver, plant running only).
+	// Through the walls and roof (NoiseEnvelope, Rw reference curve): indoor fan noise radiates outside from wall
+	// patches (ISO 12354-4 form) and the drycoolers reach the room as a diffuse field (ISO 12354-3 form).
 	bool EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const;
-	bool EvaluateOutdoorListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const;
+	void SetNoiseEnvelopeRw(double Rw);
+	double GetNoiseEnvelopeRw() const { return NoiseEnvelopeRw; }
 	VrgNoise::FNoiseLayout CaptureNoiseLayout() const;
 	void ApplyNoiseLayout(const VrgNoise::FNoiseLayout& ValidatedSettings);
 	const VrgNoise::FNoiseReceiverGroup& GetNoiseReceiverGroup(VrgNoise::EReceiverSet Set) const { return NoiseReceiverGroups[int32(Set)]; }
@@ -1089,6 +1093,13 @@ private:
 	TArray<VrgNoise::FLevel> OutdoorListenerPowers;
 	TArray<double> OutdoorListenerSpeeds;
 	bool bOutdoorListenerPlant = false;
+	TArray<VrgNoise::FEnvelopePatch> EnvelopePatches;   // walls and roof of the room box (listening)
+	double NoiseEnvelopeRw = VrgNoise::DefaultEnvelopeRw;
+	void AddIndoorListenerPaths(const FVector& PositionM, int32 Zone, TArray<VrgNoise::FListenerPath>& Paths, VrgNoise::FListenerMix& Counts) const;
+	void AddOutdoorListenerPaths(const FVector& PositionM, TArray<VrgNoise::FListenerPath>& Paths, VrgNoise::FListenerMix& Counts) const;
+	double AddEnvelopeOutwardPaths(const FVector& PositionM, TArray<VrgNoise::FListenerPath>& Paths) const;
+	double AddEnvelopeInwardPaths(int32 Zone, TArray<VrgNoise::FListenerPath>& Paths) const;
+	bool IndoorZoneOctaves(int32 Zone, double (&LpDb)[VrgNoise::EnvelopeOctaves]) const;
 
 	TArray<int32> CduGroupRows;   // S8 F5: room row of every CDU group (its pump feeds the group's coolant)
 	// CDU secondary supply temperature control (2026-11-03, Tools/실사양정합_계획.md P3), one entry per CDU group:

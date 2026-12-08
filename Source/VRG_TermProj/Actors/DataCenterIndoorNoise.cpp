@@ -104,6 +104,7 @@ void ADataCenterSimulationActor::ResetIndoorNoiseRun()
 	IndoorZoneDiffuse[1].Reset();
 	ListenerCacheSources = -1;
 	ListenerCacheDirect.Reset();
+	EnvelopePatches.Reset();
 	bIndoorNoisePrepared = false;
 	NextIndoorNoiseSampleS = 0.0;
 }
@@ -252,6 +253,7 @@ void ADataCenterSimulationActor::BuildIndoorNoise()
 			if (Gain > 0.0 && FMath::IsFinite(Gain)) Path.TransferDb = 10.0 * std::log10(Gain);
 		}
 	IndoorNoiseGeometry = MoveTemp(Geometry);
+	BuildEnvelopePatches(RoomM, 4.0, EnvelopePatches);   // listening: walls and roof in patches of at most 4 m
 }
 
 void ADataCenterSimulationActor::IndoorNoiseAfterStep()
@@ -354,68 +356,6 @@ void ADataCenterSimulationActor::IndoorNoiseAfterStep()
 	IndoorNoiseSnapshot->UnlocatedRunningSources = Unlocated;
 }
 
-bool ADataCenterSimulationActor::EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, FListenerMix& Out) const
-{
-	Out = FListenerMix();
-	if (!bIndoorNoisePrepared || !AirField || IndoorNoiseGeometry.CellZone.IsEmpty() || PositionM.ContainsNaN()) return false;
-	const FUniformAirGrid& Grid = AirField->GetSolver().GetGrid();
-	if (!GetAirDomainBoundsM().IsInsideOrOn(PositionM)) return EvaluateOutdoorListener(PositionM, MaxSpatialVoices, Out);
-	const int32 Zone = IndoorNoiseGeometry.ZoneAt(Grid, PositionM);
-	if (Zone == INDEX_NONE) return true;   // inside equipment or a wall: no field
-	Out.bInRoom = true;
-
-	// Line of sight is re-traced only when the listener changes cell or the sources were rebuilt.
-	const FVector InCells = (PositionM - IndoorNoiseGeometry.OriginM) / Grid.GetCellSizeM();
-	const FIntVector Cell(FMath::FloorToInt32(InCells.X), FMath::FloorToInt32(InCells.Y), FMath::FloorToInt32(InCells.Z));
-	if (Cell != ListenerCacheCell || ListenerCacheSources != IndoorSources.Num())
-	{
-		ListenerCacheCell = Cell;
-		ListenerCacheSources = IndoorSources.Num();
-		ListenerCacheDirect.SetNumZeroed(IndoorSources.Num());
-		for (int32 S = 0; S < IndoorSources.Num(); ++S)
-			ListenerCacheDirect[S] = IndoorSources[S].Zone == Zone && IndoorNoiseGeometry.HasDirectPath(Grid, IndoorSources[S].PositionM, PositionM);
-	}
-
-	TArray<FListenerPath> Paths;
-	Paths.Reserve(IndoorSources.Num());
-	const auto ToPa2 = [](double Db) { double Pa2 = 0.0; return TryDbToLinear(Db, EQuantity::SoundPressure, Pa2) ? Pa2 : 0.0; };
-	for (int32 S = 0; S < IndoorSources.Num(); ++S)
-	{
-		const FIndoorSourceLevel& Source = IndoorSources[S];
-		const FLevel& Power = Source.Power;
-		if (Source.Zone != Zone || Power.State == ELevelState::Silent) continue;
-		if (!ListenerCacheDirect[S]) ++Out.BlockedDirectSources;   // counted like an N4 receiver: any non-silent source
-		const int32 DiffuseSet = Source.Kind == EIndoorSourceKind::Crah ? 1 : 0;
-		const TOptional<double> Diffuse = IndoorZoneDiffuse[DiffuseSet].IsValidIndex(Zone) ? IndoorZoneDiffuse[DiffuseSet][Zone] : TOptional<double>();
-		if (!Power.Db.IsSet() || !Diffuse.IsSet() || Power.Quantity != EQuantity::SoundPower || Power.Weighting != EWeighting::A)
-		{
-			++Out.MissingSources;
-			continue;
-		}
-		FListenerPath& Path = Paths.AddDefaulted_GetRef();
-		const int32 Unit = Source.Kind == EIndoorSourceKind::Rack || Source.Kind == EIndoorSourceKind::Spine ? IndoorSourceBindings[S].Index : S;
-		Path.Group = int32(Source.Kind) * 1000000 + Unit;
-		Path.Sound = ListenerSoundOf(Source.Kind);
-		Path.SpeedRatio = Source.SpeedRatio;
-		Path.PositionM = Source.PositionM;
-		if (*Diffuse > 0.0) Path.DiffusePa2 = ToPa2(*Power.Db + 10.0 * std::log10(*Diffuse));
-		if (ListenerCacheDirect[S])
-		{
-			double DistanceM = FVector::Distance(Source.PositionM, PositionM);
-			if (DistanceM < IndoorSourceBindings[S].MinDistanceM) { DistanceM = IndoorSourceBindings[S].MinDistanceM; ++Out.ClampedNearSources; }
-			Path.DirectPa2 = ToPa2(*Power.Db + 10.0 * std::log10(IndoorDirectGain(DistanceM)));
-		}
-		++Out.Sources;
-	}
-	FListenerMix Mixed = MixListener(Paths, MaxSpatialVoices);
-	Mixed.bInRoom = true;
-	Mixed.Sources = Out.Sources;
-	Mixed.MissingSources = Out.MissingSources;
-	Mixed.BlockedDirectSources = Out.BlockedDirectSources;
-	Mixed.ClampedNearSources = Out.ClampedNearSources;
-	Out = MoveTemp(Mixed);
-	return true;
-}
 
 namespace
 {

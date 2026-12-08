@@ -47,6 +47,9 @@ struct FIndoorGeometry
 // A-weighted effective 4/R per square metre. A broadband rating uses the 1 kHz
 // absorption as an estimate; for a spectrum the energy-weighted factors are used.
 TOptional<double> IndoorDiffuseGain(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, const FSourceProfile* Spectrum = nullptr);
+// One octave (0 = 63 Hz .. 7 = 8 kHz): 4/R [m^-2] and the equivalent absorption area A = S alpha [m^2].
+TOptional<double> IndoorDiffuseGainBand(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, int32 Band);
+TOptional<double> IndoorAbsorptionAreaM2(const FIndoorZone& Zone, const FIndoorAbsorption& Absorption, int32 Band);
 double IndoorDirectGain(double DistanceM); // spherical 1/(4 pi r^2), callers screen the near field
 
 bool SampleIndoorMap(const FBox& RoomM, double SpacingM, double HeightM, TArray<FVector>& Out);

@@ -138,59 +138,6 @@ void ADataCenterSimulationActor::OutdoorNoiseAfterStep()
 	OutdoorNoiseNextSample = (OutdoorNoiseNextSample + 1) % OutdoorNoiseHistoryLimit;
 }
 
-bool ADataCenterSimulationActor::EvaluateOutdoorListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const
-{
-	using namespace VrgNoise;
-	Out = FListenerMix();
-	Out.bOutdoor = true;
-	Out.bPlantRunning = bOutdoorListenerPlant;
-	if (!bOutdoorListenerPlant || OutdoorListenerPowers.Num() != OutdoorNoiseSources.Num()) return true;   // drycoolers not modelled
-	const auto Air = OutdoorAir(Plant.GetThermalSpec().AmbientK, OutdoorNoiseEnvironment.RelativeHumidity, OutdoorNoiseEnvironment.PressurePa);
-	if (!Air.IsSet()) return true;
-	static const FSourceProfile EstimatedBands = Liebert940EstimatedOctaves();
-	TArray<FListenerPath> Paths;
-	Paths.Reserve(OutdoorNoiseSources.Num());
-	for (int32 S = 0; S < OutdoorNoiseSources.Num(); ++S)
-	{
-		const FOutdoorNoiseSource& Source = OutdoorNoiseSources[S];
-		const FLevel& Power = OutdoorListenerPowers[S];
-		if (Power.State == ELevelState::Silent) continue;
-		if (!Power.Db.IsSet()) { ++Out.MissingSources; continue; }
-		// Same path terms as a boundary receiver. Inside the point-source radius the listener is moved out to that
-		// radius along the same direction (audio only, counted), instead of dropping the unit.
-		FVector Receiver = PositionM;
-		const FVector Offset = PositionM - Source.CenterM;
-		if (Offset.Size() < Source.MinDistanceM)
-		{
-			const FVector Direction = Offset.IsNearlyZero() ? FVector::UpVector : Offset.GetSafeNormal();
-			Receiver = Source.CenterM + Direction * Source.MinDistanceM;
-			++Out.ClampedNearSources;
-		}
-		const auto Loss = OutdoorPath(Source.CenterM, Receiver, OutdoorNoiseEnvironment, *Air);
-		const auto Transfer = Loss.IsSet() ? OutdoorOctaveTransferDb(*Loss, EstimatedBands) : TOptional<double>();
-		if (!Transfer.IsSet()) { ++Out.MissingSources; continue; }
-		if (Loss->BlockingScreens > 0) ++Out.BlockedDirectSources;
-		double Pa2 = 0.0;
-		if (!TryDbToLinear(*Power.Db + *Transfer, EQuantity::SoundPressure, Pa2)) continue;
-		FListenerPath& Path = Paths.AddDefaulted_GetRef();
-		Path.Group = 4000000 + S;
-		Path.Sound = EListenerSound::DryCooler;
-		Path.PositionM = Source.CenterM;
-		Path.DirectPa2 = Pa2;
-		Path.SpeedRatio = OutdoorListenerSpeeds.IsValidIndex(S) ? OutdoorListenerSpeeds[S] : 1.0;
-		++Out.Sources;
-	}
-	FListenerMix Mixed = MixListener(Paths, MaxSpatialVoices);
-	Mixed.bOutdoor = true;
-	Mixed.bPlantRunning = true;
-	Mixed.Sources = Out.Sources;
-	Mixed.MissingSources = Out.MissingSources;
-	Mixed.BlockedDirectSources = Out.BlockedDirectSources;
-	Mixed.ClampedNearSources = Out.ClampedNearSources;
-	Out = MoveTemp(Mixed);
-	return true;
-}
-
 TArray<VrgNoise::FOutdoorSample> ADataCenterSimulationActor::GetOutdoorNoiseHistory() const
 {
 	TArray<VrgNoise::FOutdoorSample> Result;

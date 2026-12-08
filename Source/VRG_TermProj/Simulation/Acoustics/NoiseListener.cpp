@@ -4,13 +4,14 @@
 
 namespace VrgNoise
 {
-EListenerSound ListenerSoundOf(EIndoorSourceKind Kind)
+TOptional<EListenerSound> ListenerSoundOf(EIndoorSourceKind Kind)
 {
 	switch (Kind)
 	{
+	case EIndoorSourceKind::Rack:
+	case EIndoorSourceKind::Spine: return EListenerSound::ServerFan;   // small server fans in every slot
 	case EIndoorSourceKind::Crah: return EListenerSound::Crah;
-	case EIndoorSourceKind::Cdu: return EListenerSound::Cdu;
-	default: return EListenerSound::ServerFan;   // rack and spine slots: small server fans
+	default: return {};   // CDU: pumps, no fan - not played (user decision 2026-12-02)
 	}
 }
 

@@ -234,16 +234,16 @@ namespace
 			for (TActorIterator<AVrgNoiseAudioActor> It(World); It; ++It)
 			{
 				const VrgNoise::FListenerMix& Mix = It->GetLastMix();
-				UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] playing=%d in_room=%d outdoor=%d plant=%d LpA=%s sources=%d missing=%d blocked=%d clamped_near=%d voices=%d spatial_share=%.3f"),
+				UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] playing=%d in_room=%d outdoor=%d plant=%d LpA=%s sources=%d missing=%d blocked=%d clamped_near=%d voices=%d spatial_share=%.3f through_wall_share=%.3f"),
 					It->IsPlaying() ? 1 : 0, Mix.bInRoom ? 1 : 0, Mix.bOutdoor ? 1 : 0, Mix.bPlantRunning ? 1 : 0,
 					Mix.TotalDb.IsSet() ? *FString::Printf(TEXT("%.2f dBA"), *Mix.TotalDb) : TEXT("-"),
 					Mix.Sources, Mix.MissingSources, Mix.BlockedDirectSources, Mix.ClampedNearSources, Mix.Voices.Num(),
-					Mix.TotalPa2 > 0.0 ? Mix.SpatialPa2 / Mix.TotalPa2 : 0.0);
+					Mix.TotalPa2 > 0.0 ? Mix.SpatialPa2 / Mix.TotalPa2 : 0.0, Mix.TotalPa2 > 0.0 ? Mix.EnvelopePa2 / Mix.TotalPa2 : 0.0);
 				for (const VrgNoise::FListenerVoice& Voice : Mix.Voices)
 				{
 					double Db = 0.0;
 					VrgNoise::TryLinearToDb(Voice.MeanSquarePa2, VrgNoise::EQuantity::SoundPressure, Db);
-					static const TCHAR* Names[] = {TEXT("server-fan"), TEXT("crah"), TEXT("cdu"), TEXT("drycooler")};
+					static const TCHAR* Names[] = {TEXT("server-fan"), TEXT("crah"), TEXT("drycooler"), TEXT("through-wall")};
 					VrgNoise::FNoiseVoiceSynth Probe;
 					Probe.Init(Voice.Sound, 48000.0, 1);
 					UE_LOG(LogTemp, Display, TEXT("[NoiseAudio]   %s %s group=%d %.2f dBA speed=%.2f tone=%.0f Hz at (%.2f, %.2f, %.2f) m"),

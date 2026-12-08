@@ -47,7 +47,7 @@ bool FNoiseListenerMixTest::RunTest(const FString& Parameters)
 	Paths.Add({1, EListenerSound::ServerFan, FVector(0, 0, 2), 2e-2, 1e-2});
 	Paths.Add({2, EListenerSound::Crah, FVector(5, 0, 1), 9e-2, 3e-2});
 	Paths.Add({3, EListenerSound::ServerFan, FVector(9, 0, 1), 1e-3, 1e-2});
-	Paths.Add({4, EListenerSound::Cdu, FVector(2, 2, 1), 0.0, 5e-3});
+	Paths.Add({4, EListenerSound::DryCooler, FVector(2, 2, 1), 0.0, 5e-3});
 	const double Total = 4e-2 + 1e-2 + 2e-2 + 1e-2 + 9e-2 + 3e-2 + 1e-3 + 1e-2 + 5e-3;
 
 	const FListenerMix Two = MixListener(Paths, 2);
@@ -57,7 +57,7 @@ bool FNoiseListenerMixTest::RunTest(const FString& Parameters)
 	const FVector Centre = Two.Voices.Num() >= 2 ? Two.Voices[1].PositionM : FVector::ZeroVector;
 	const double CentreErrorM = FVector::Distance(Centre, FVector(0, 0, (4e-2 * 1 + 2e-2 * 2) / 6e-2));
 	TestTrue(TEXT("spatial voice sits at the direct-energy centre of its group"), CentreErrorM < 1e-12);
-	TestTrue(TEXT("bed holds one voice per kind with energy (rack, crah, cdu)"),
+	TestTrue(TEXT("bed holds one voice per kind with energy (server fan, crah, drycooler)"),
 		Two.Voices.FilterByPredicate([](const FListenerVoice& V) { return !V.bSpatial; }).Num() == 3);
 
 	const FListenerMix None = MixListener(Paths, 0);
@@ -98,7 +98,7 @@ bool FNoiseListenerSynthTest::RunTest(const FString& Parameters)
 	using namespace VrgNoise;
 	constexpr double Rate = 48000.0;
 	double WorstRmsError = 0.0, WorstPeak = 0.0;
-	for (const EListenerSound Kind : {EListenerSound::ServerFan, EListenerSound::Crah, EListenerSound::Cdu, EListenerSound::DryCooler})
+	for (const EListenerSound Kind : {EListenerSound::ServerFan, EListenerSound::Crah, EListenerSound::DryCooler, EListenerSound::Envelope})
 	{
 		FNoiseVoiceSynth Synth;
 		Synth.Init(Kind, Rate, 12345u);
@@ -216,10 +216,11 @@ bool FNoiseListenerRuntimeTest::RunTest(const FString& Parameters)
 		if (!TestTrue(TEXT("listener evaluated in the room"), Sim->EvaluateNoiseListener(Receiver.PositionM, 8, Mix) && Mix.bInRoom && Mix.TotalDb.IsSet())) return false;
 		AddInfo(FString::Printf(TEXT("counts listener/receiver: missing %d/%d blocked %d/%d near %d/%d"), Mix.MissingSources, Receiver.Pressure.MissingSources,
 			Mix.BlockedDirectSources, Receiver.BlockedDirectSources, Mix.ClampedNearSources, Receiver.NearSources));
-		// The receiver's near count also holds sources without a level (the unrated CDU 0.97 m from the first probe),
-		// which add no energy on either side; only levelled sources are clamped by the listener.
-		TestTrue(TEXT("no near clamp at these points, same missing and blocked counts as the receiver"), Mix.ClampedNearSources == 0
-			&& Mix.MissingSources == Receiver.Pressure.MissingSources && Mix.BlockedDirectSources == Receiver.BlockedDirectSources);
+		// Listening is fans only: the CDU (pumps; unrated here, so no energy on either side) is left out, which is why
+		// the counts can be smaller than the receiver's. The receiver's near count also holds that CDU (0.97 m away).
+		TestTrue(TEXT("no near clamp at these points, fan-only counts within the receiver's"), Mix.ClampedNearSources == 0
+			&& Mix.MissingSources <= Receiver.Pressure.MissingSources && Mix.BlockedDirectSources <= Receiver.BlockedDirectSources
+			&& !Mix.Voices.ContainsByPredicate([](const FListenerVoice& V) { return V.Sound == EListenerSound::Envelope; }));
 		WorstDb = FMath::Max(WorstDb, FMath::Abs(*Mix.TotalDb - *Receiver.Pressure.Db));
 		WorstVoiceRelative = FMath::Max(WorstVoiceRelative, FMath::Abs(SumVoices(Mix) - Mix.TotalPa2) / Mix.TotalPa2);
 		TestTrue(TEXT("nearby cabinets play as directional voices"), Mix.SpatialPa2 > 0.0 && Mix.Voices.Num() > 0 && Mix.Voices[0].bSpatial);
@@ -241,8 +242,22 @@ bool FNoiseListenerRuntimeTest::RunTest(const FString& Parameters)
 	FListenerMix After;
 	Sim->EvaluateNoiseListener(Ear, 8, After);
 	TestTrue(TEXT("spine off lowers the listened level"), bBefore && After.TotalDb.IsSet() && *After.TotalDb < *Before.TotalDb && After.Sources < Before.Sources);
-	FListenerMix Outside;
-	TestTrue(TEXT("outside the room is not in the indoor field"), Sim->EvaluateNoiseListener(Sim->GetAirDomainBoundsM().Max + FVector(5.0), 8, Outside) && !Outside.bInRoom && Outside.TotalPa2 == 0.0);
+	// Outside, the indoor fans come through the walls and roof (no plant here, so nothing else).
+	const FVector OutsideM = Sim->GetAirDomainBoundsM().Max + FVector(5.0, 5.0, -2.0);
+	FListenerMix Outside, Heavier;
+	const bool bOutside = Sim->EvaluateNoiseListener(OutsideM, 8, Outside);
+	TestTrue(TEXT("outside: indoor fans heard through the walls only, far quieter than inside"), bOutside && !Outside.bInRoom && Outside.bOutdoor
+		&& Outside.EnvelopePa2 > 0.0 && Outside.EnvelopePa2 == Outside.TotalPa2 && Outside.TotalDb.IsSet() && After.TotalDb.IsSet()
+		&& *Outside.TotalDb < *After.TotalDb - 30.0
+		&& !Outside.Voices.ContainsByPredicate([](const FListenerVoice& V) { return V.Sound != EListenerSound::Envelope; }));
+	const double DefaultRw = Sim->GetNoiseEnvelopeRw();
+	Sim->SetNoiseEnvelopeRw(DefaultRw + 10.0);
+	Sim->EvaluateNoiseListener(OutsideM, 8, Heavier);
+	Sim->SetNoiseEnvelopeRw(DefaultRw);
+	const double RwShiftError = Outside.EnvelopePa2 > 0.0 ? FMath::Abs(Heavier.EnvelopePa2 / Outside.EnvelopePa2 - .1) : 1.0;
+	AddInfo(FString::Printf(TEXT("Through the walls: inside %.2f dBA, outside %.2f dBA, Rw +10 dB energy ratio error %.3e"),
+		After.TotalDb.Get(0.0), Outside.TotalDb.Get(0.0), RwShiftError));
+	TestTrue(TEXT("Rw +10 dB lowers the through-wall energy by exactly 10 dB"), RwShiftError < 1e-12);
 	FListenerMix Close;
 	Sim->EvaluateNoiseListener(FVector(-.75, 0.0, 1.0), 8, Close);
 	TestTrue(TEXT("standing at a rack front clamps the nearest slots instead of dropping them"), Close.ClampedNearSources > 0 && Close.TotalDb.IsSet());
@@ -315,17 +330,25 @@ bool FNoiseListenerOutdoorTest::RunTest(const FString& Parameters)
 		FListenerMix Mix;
 		if (!TestTrue(TEXT("outdoor listener evaluated"), Sim->EvaluateNoiseListener(Receiver.PositionM, 8, Mix) && Mix.bOutdoor && Mix.bPlantRunning)) return false;
 		if (!TestTrue(TEXT("both sides have a level"), Mix.TotalDb.IsSet() && Receiver.Pressure.Db.IsSet())) return false;
-		WorstDb = FMath::Max(WorstDb, FMath::Abs(*Mix.TotalDb - *Receiver.Pressure.Db));
-		TestTrue(TEXT("each running drycooler is a directional voice with its fan speed"), Mix.Voices.Num() == Mix.Sources && Mix.Sources > 0
-			&& !Mix.Voices.ContainsByPredicate([](const FListenerVoice& V) { return !V.bSpatial || V.Sound != EListenerSound::DryCooler || !(V.SpeedRatio > 0.0); }));
-		AddInfo(FString::Printf(TEXT("Outdoor listener vs N3 boundary at (%.1f, %.1f, %.1f) m: %.6f / %.6f dBA, fan speed %.3f"),
-			Receiver.PositionM.X, Receiver.PositionM.Y, Receiver.PositionM.Z, *Mix.TotalDb, *Receiver.Pressure.Db,
-			Mix.Voices.Num() ? Mix.Voices[0].SpeedRatio : 0.0));
+		// The drycooler part (everything except the through-wall indoor fans) is the N3 boundary receiver's level.
+		double DryDb = 0.0;
+		TryLinearToDb(Mix.TotalPa2 - Mix.EnvelopePa2, EQuantity::SoundPressure, DryDb);
+		WorstDb = FMath::Max(WorstDb, FMath::Abs(DryDb - *Receiver.Pressure.Db));
+		const auto Dry = Mix.Voices.FilterByPredicate([](const FListenerVoice& V) { return V.Sound == EListenerSound::DryCooler; });
+		TestTrue(TEXT("each running drycooler is a directional voice with its fan speed"), Dry.Num() == Mix.Sources && Mix.Sources > 0
+			&& !Dry.ContainsByPredicate([](const FListenerVoice& V) { return !V.bSpatial || !(V.SpeedRatio > 0.0); }));
+		TestTrue(TEXT("the +X wall faces this line: indoor fans heard through it"), Mix.EnvelopePa2 > 0.0);
+		AddInfo(FString::Printf(TEXT("Outdoor listener vs N3 boundary at (%.1f, %.1f, %.1f) m: drycoolers %.6f / %.6f dBA, through-wall share %.4f, fan speed %.3f"),
+			Receiver.PositionM.X, Receiver.PositionM.Y, Receiver.PositionM.Z, DryDb, *Receiver.Pressure.Db, Mix.EnvelopePa2 / Mix.TotalPa2,
+			Dry.Num() ? Dry[0].SpeedRatio : 0.0));
 	}
 	FListenerMix Inside, Near;
 	Sim->EvaluateNoiseListener(FVector(-2, 1, 1.5), 8, Inside);
-	TestTrue(TEXT("inside the room the drycoolers are not heard (no envelope transmission)"), Inside.bInRoom && !Inside.bOutdoor
-		&& !Inside.Voices.ContainsByPredicate([](const FListenerVoice& V) { return V.Sound == EListenerSound::DryCooler; }));
+	TestTrue(TEXT("inside the room the drycoolers come through the walls as a non-directional bed"), Inside.bInRoom && !Inside.bOutdoor
+		&& Inside.EnvelopePa2 > 0.0 && Inside.EnvelopePa2 < .01 * Inside.TotalPa2
+		&& !Inside.Voices.ContainsByPredicate([](const FListenerVoice& V) { return V.Sound == EListenerSound::DryCooler || (V.Sound == EListenerSound::Envelope && V.bSpatial); }));
+	AddInfo(FString::Printf(TEXT("Inside: total %.2f dBA, drycoolers through the walls %.2f dBA"), Inside.TotalDb.Get(0.0),
+		Inside.EnvelopePa2 > 0.0 ? 10.0 * std::log10(Inside.EnvelopePa2 / 4e-10) : 0.0));
 	Sim->EvaluateNoiseListener(FVector(20, 0, 1.5), 8, Near);
 	TestTrue(TEXT("standing next to a drycooler clamps it instead of dropping it"), Near.bOutdoor && Near.ClampedNearSources > 0 && Near.TotalDb.IsSet());
 	Sim->SetNoiseListenerActive(false);

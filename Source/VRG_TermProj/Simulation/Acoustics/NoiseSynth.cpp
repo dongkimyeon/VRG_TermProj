@@ -1,4 +1,5 @@
 #include "Simulation/Acoustics/NoiseSynth.h"
+#include "Simulation/Acoustics/NoiseEnvelope.h"
 
 #include <cmath>
 
@@ -35,18 +36,6 @@ namespace
 		T.ToneToBroadbandDb = -14.0;
 		return T;
 	}
-	FSoundTimbre MakeCdu()
-	{
-		FSoundTimbre T;
-		// ESTIMATE (no published CDU spectrum): pump/motor energy below 500 Hz.
-		const double Shape[8] = {80, 82, 78, 72, 67, 61, 55, 48};
-		FMemory::Memcpy(T.OctaveDb, Shape, sizeof(Shape));
-		T.Rotors = {{3600.0, 2, false}, {2900.0, 7, true}};   // 120 Hz electrical hum; pump vane pass (ESTIMATE)
-		T.Harmonics = 2;
-		T.Copies = 1;
-		T.ToneToBroadbandDb = -6.0;
-		return T;
-	}
 	FSoundTimbre MakeDryCooler()
 	{
 		FSoundTimbre T;
@@ -59,6 +48,21 @@ namespace
 		T.DetuneSpread = .015;
 		T.ToneToBroadbandDb = -10.0;
 		return T;
+	}
+	FSoundTimbre MakeEnvelope()
+	{
+		// Fan noise through the walls: server-fan + CRAH shapes (each peak-normalised, energy sum) minus the default
+		// Rw 50 wall reduction. The wall removes the whine (tones at 3 kHz fall ~55 dB), leaving a low rumble.
+		FSoundTimbre T;
+		const FSoundTimbre Fan = MakeServerFan(), Crah = MakeCrah();
+		double FanMax = -1e9, CrahMax = -1e9;
+		for (int32 B = 0; B < 8; ++B) { FanMax = FMath::Max(FanMax, Fan.OctaveDb[B]); CrahMax = FMath::Max(CrahMax, Crah.OctaveDb[B]); }
+		double Reduction[EnvelopeOctaves];
+		EnvelopeReductionDb(DefaultEnvelopeRw, Reduction);
+		for (int32 B = 0; B < 8; ++B)
+			T.OctaveDb[B] = 10.0 * std::log10(std::pow(10.0, (Fan.OctaveDb[B] - FanMax) / 10.0) + std::pow(10.0, (Crah.OctaveDb[B] - CrahMax) / 10.0))
+				- Reduction[B];
+		return T;   // no tones
 	}
 
 	// RBJ band-pass (0 dB peak), one-octave bandwidth.
@@ -73,8 +77,9 @@ namespace
 
 const FSoundTimbre& TimbreFor(EListenerSound Sound)
 {
-	static const FSoundTimbre Timbres[] = {MakeServerFan(), MakeCrah(), MakeCdu(), MakeDryCooler()};
-	return Timbres[FMath::Clamp(int32(Sound), 0, 3)];
+	static const FSoundTimbre Timbres[] = {MakeServerFan(), MakeCrah(), MakeDryCooler(), MakeEnvelope()};
+	static_assert(UE_ARRAY_COUNT(Timbres) == int32(EListenerSound::Count), "one timbre per listener sound");
+	return Timbres[FMath::Clamp(int32(Sound), 0, int32(EListenerSound::Count) - 1)];
 }
 
 void FNoiseVoiceSynth::Init(EListenerSound InSound, double SampleRateHz, uint32 Seed)

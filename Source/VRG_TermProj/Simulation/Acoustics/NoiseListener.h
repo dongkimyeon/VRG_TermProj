@@ -9,7 +9,8 @@
 
 namespace VrgNoise
 {
-VRG_TERMPROJ_API EListenerSound ListenerSoundOf(EIndoorSourceKind Kind);
+// Fan equipment only (user decision 2026-12-02): unset for a CDU (pumps, no fan).
+VRG_TERMPROJ_API TOptional<EListenerSound> ListenerSoundOf(EIndoorSourceKind Kind);
 
 // One source's mean-square contribution at the listener [Pa^2, A-weighted].
 struct FListenerPath
@@ -44,7 +45,8 @@ struct FListenerMix
 	int32 ClampedNearSources = 0;      // closer than the source's point-source radius: distance clamped (audio only)
 	bool bInRoom = false;
 	bool bOutdoor = false;             // listener outside the room's air domain
-	bool bPlantRunning = false;        // outdoor: drycoolers are only modelled while vrg.Plant.Enable runs the plant
+	bool bPlantRunning = false;        // drycoolers are only modelled while vrg.Plant.Enable runs the plant
+	double EnvelopePa2 = 0.0;          // part heard through the walls/roof (indoor fans outside, drycoolers inside)
 };
 
 // Top MaxSpatialVoices groups by direct energy become spatial voices. Every other direct contribution and all
