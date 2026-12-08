@@ -19,6 +19,14 @@ namespace
 		TEXT("LpA [dBA] that plays at -12 dBFS RMS. Lower it to hear quiet rooms louder; the relative levels stay as computed."));
 	TAutoConsoleVariable<float> CVarNoiseAudioGainDb(TEXT("vrg.Noise.Audio.GainDb"), 0.f,
 		TEXT("Extra playback gain [dB] on every noise voice (listening volume only)."));
+	// 2026-12-08: quiet places (outside the building, through a wall) played at the computed ratio were 50~80 dB below
+	// the room and inaudible. 0.5 halves the dB drop below RefDb (listening only; the dBA shown stays computed).
+	// 2026-12-08 game check: outside the room the walls leave 21~33 dBA, which played at -41~-48 dBFS with 0.5 and was not
+	// heard; 0.35 plays it at about -32~-36 dBFS while the room (about 90 dBA) stays near -13 dBFS.
+	TAutoConsoleVariable<float> CVarNoiseAudioCompress(TEXT("vrg.Noise.Audio.Compress"), .35f,
+		TEXT("Playback compression below RefDb: 1 = computed ratio, 0.5 = half the dB drop, 0.35 (default), 0.1..1."));
+	TAutoConsoleVariable<float> CVarNoiseAudioLog(TEXT("vrg.Noise.Audio.Log"), 0.f,
+		TEXT("Log the played noise every N seconds of real time (0 = off)."));
 	TAutoConsoleVariable<int32> CVarNoiseAudioVoices(TEXT("vrg.Noise.Audio.Voices"), 8,
 		TEXT("Directional noise voices (0..16): the loudest cabinets/units by direct sound; the rest is a non-directional bed."));
 
@@ -178,6 +186,7 @@ void AVrgNoiseAudioActor::Tick(float DeltaSeconds)
 
 	const double RefDb = CVarNoiseAudioRefDb.GetValueOnGameThread();
 	const double Gain = FMath::Pow(10.0, FMath::Clamp(double(CVarNoiseAudioGainDb.GetValueOnGameThread()), -60.0, 30.0) / 20.0);
+	const double Compress = CVarNoiseAudioCompress.GetValueOnGameThread();
 
 	// Keep a group on the voice that already plays it, so its direction does not jump between voices.
 	TArray<int32> SlotOf;
@@ -208,7 +217,7 @@ void AVrgNoiseAudioActor::Tick(float DeltaSeconds)
 		VoiceGroup[SlotOf[V]] = Voice.Group;
 		Comp->SetWorldLocation(SimUnits::MetersToUnreal(Voice.PositionM));
 		double Targets[VrgNoiseAudio::NumTimbres] = {}, Speeds[VrgNoiseAudio::NumTimbres] = {};
-		Targets[Timbre] = Gain * VrgNoise::PlaybackRms(Voice.MeanSquarePa2, RefDb);
+		Targets[Timbre] = Gain * VrgNoise::PlaybackRms(Voice.MeanSquarePa2, RefDb, .25, .3, Compress);
 		Speeds[Timbre] = Voice.SpeedRatio;
 		Comp->SetTargets(Targets, Speeds);
 	}
@@ -217,10 +226,23 @@ void AVrgNoiseAudioActor::Tick(float DeltaSeconds)
 	double BedRms[VrgNoiseAudio::NumTimbres];
 	for (int32 T = 0; T < VrgNoiseAudio::NumTimbres; ++T)
 	{
-		BedRms[T] = Gain * VrgNoise::PlaybackRms(Bed[T], RefDb);
+		BedRms[T] = Gain * VrgNoise::PlaybackRms(Bed[T], RefDb, .25, .3, Compress);
 		BedSpeed[T] = Bed[T] > 0.0 ? BedSpeed[T] / Bed[T] : 0.0;
 	}
 	BedVoice->SetTargets(BedRms, BedSpeed);
+	// vrg.Noise.Audio.Log <s>: what plays, every few seconds of real time (checking the sound without the console).
+	const float LogEvery = CVarNoiseAudioLog.GetValueOnGameThread();
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (LogEvery > 0.f && Now >= NextLogS)
+	{
+		NextLogS = Now + LogEvery;
+		const double TotalRms = Gain * VrgNoise::PlaybackRms(Mix.TotalPa2, RefDb, .25, .3, Compress);
+		UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] cam (%.1f, %.1f, %.1f) m in_room=%d outdoor=%d plant=%d LpA=%s through_wall=%.1f%% voices=%d play=%.1f dBFS"),
+			SimUnits::UnrealToMeters(Pc->PlayerCameraManager->GetCameraLocation()).X, SimUnits::UnrealToMeters(Pc->PlayerCameraManager->GetCameraLocation()).Y,
+			SimUnits::UnrealToMeters(Pc->PlayerCameraManager->GetCameraLocation()).Z, Mix.bInRoom ? 1 : 0, Mix.bOutdoor ? 1 : 0, Mix.bPlantRunning ? 1 : 0,
+			Mix.TotalDb.IsSet() ? *FString::Printf(TEXT("%.1f dBA"), *Mix.TotalDb) : TEXT("-"),
+			Mix.TotalPa2 > 0.0 ? 100.0 * Mix.EnvelopePa2 / Mix.TotalPa2 : 0.0, Mix.Voices.Num(), TotalRms > 0.0 ? 20.0 * FMath::LogX(10.0, TotalRms) : -999.0);
+	}
 	LastMix = MoveTemp(Mix);
 }
 

@@ -20,6 +20,34 @@ void EnvelopeReductionDb(double Rw, double (&OutDb)[EnvelopeOctaves])
 	for (int32 Band = 0; Band < EnvelopeOctaves; ++Band) OutDb[Band] = Reference[Band] + (Rw - 52.0);
 }
 
+void EnvelopeCompositeReductionDb(double Rw, double OpenFraction, double (&OutDb)[EnvelopeOctaves])
+{
+	EnvelopeReductionDb(Rw, OutDb);
+	const double F = FMath::Clamp(std::isfinite(OpenFraction) ? OpenFraction : 0.0, 0.0, MaxEnvelopeOpenFraction);
+	if (F <= 0.0) return;
+	for (double& R : OutDb) R = -10.0 * std::log10((1.0 - F) * std::pow(10.0, -R / 10.0) + F);
+}
+
+namespace
+{
+	// Rw values: concrete 150 mm from the Australian NCC 2019 Spec F5.2 table (as before). The others are typical
+	// published ranges for the construction type, picked as one number each - ESTIMATE, not a specific product.
+	const FEnvelopeWallPreset WallPresets[] = {
+		{TEXT("concrete"), TEXT("콘크리트 150 mm"), 50.0, false},
+		{TEXT("block"), TEXT("콘크리트 블록 190 mm"), 45.0, true},
+		{TEXT("drywall"), TEXT("경량 철골 + 석고보드 2겹·흡음재"), 40.0, true},
+		{TEXT("glass"), TEXT("복층 유리 커튼월"), 33.0, true},
+		{TEXT("panel"), TEXT("단열 샌드위치 패널 100 mm"), 25.0, true},
+	};
+}
+
+int32 EnvelopeWallPresetCount() { return UE_ARRAY_COUNT(WallPresets); }
+
+const FEnvelopeWallPreset& EnvelopeWallPreset(int32 Index)
+{
+	return WallPresets[FMath::Clamp(Index, 0, EnvelopeWallPresetCount() - 1)];
+}
+
 void EmptyOctaves(double (&OutDb)[EnvelopeOctaves])
 {
 	for (double& Db : OutDb) Db = NegInf;

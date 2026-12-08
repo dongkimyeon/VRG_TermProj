@@ -70,6 +70,19 @@ public:
 	const FFaultTargetRef& GetFaultTarget() const { return Fault.Target; }
 	FString GetFaultToast() const;
 	bool IsFaultInteractionActive() const;
+	// 2026-12-08 (user: "고장난 설비는 빨갛게 표시"): failed equipment in simulation mode, drawn as a red box in the scene and a
+	// red tag on the HUD. Read from the existing state only (powered, failed pumps, closed valves, open leaks, plant faults).
+	struct FFaultMark
+	{
+		FVector CenterCm = FVector::ZeroVector;
+		FVector ExtentCm = FVector::ZeroVector;   // half size
+		FQuat Rotation = FQuat::Identity;
+		FString Label;
+	};
+	const TArray<FFaultMark>& GetFaultMarks() const { return FaultMarks; }
+	// 2026-12-08 noise sound settings panel (K, vrg.Noise.Panel; simulation mode).
+	void SetNoisePanelOpen(bool bOpen);
+	bool IsNoisePanelOpen() const { return bNoisePanelOpen; }
 	// Console / tests: move, change and apply like the keys.
 	void FaultMove(int32 Delta);
 	void FaultChange(int32 Delta);
@@ -433,6 +446,11 @@ private:
 	// 2026-12-02 M (simulation mode): noise listening on/off (vrg.Noise.Audio), played by AVrgNoiseAudioActor.
 	void OnToggleNoiseAudio();
 	bool bAutoNoiseMap = false;
+	void OnToggleNoisePanel() { SetNoisePanelOpen(!bNoisePanelOpen); }
+	UPROPERTY(Transient) TObjectPtr<class UNoiseSettingsWidget> NoisePanelWidget;
+	bool bNoisePanelOpen = false;
+	TArray<FFaultMark> FaultMarks;
+	void UpdateFaultMarks();
 	// 2026-12-02 fault interaction: up/down pick, left/right value, Space applies (simulation mode only).
 	FFaultInteractor Fault;
 	FString FaultToastText;

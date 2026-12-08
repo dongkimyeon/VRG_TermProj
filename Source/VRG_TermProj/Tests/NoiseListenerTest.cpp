@@ -258,6 +258,35 @@ bool FNoiseListenerRuntimeTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Through the walls: inside %.2f dBA, outside %.2f dBA, Rw +10 dB energy ratio error %.3e"),
 		After.TotalDb.Get(0.0), Outside.TotalDb.Get(0.0), RwShiftError));
 	TestTrue(TEXT("Rw +10 dB lowers the through-wall energy by exactly 10 dB"), RwShiftError < 1e-12);
+	// Wall presets (2026-12-08): lighter walls let more through, in preset order; an open part adds on top.
+	{
+		double R0[EnvelopeOctaves], Rc[EnvelopeOctaves];
+		EnvelopeReductionDb(DefaultRw, R0);
+		EnvelopeCompositeReductionDb(DefaultRw, 0.0, Rc);
+		bool bSame = true;
+		for (int32 B = 0; B < EnvelopeOctaves; ++B) bSame &= R0[B] == Rc[B];
+		TestTrue(TEXT("no open part = the plain wall"), bSame);
+		double Previous = -1.0;
+		bool bOrdered = true;
+		FString Levels;
+		for (int32 I = 0; I < EnvelopeWallPresetCount(); ++I)
+		{
+			Sim->SetNoiseEnvelopeRw(EnvelopeWallPreset(I).Rw);
+			FListenerMix Wall;
+			Sim->EvaluateNoiseListener(OutsideM, 8, Wall);
+			bOrdered &= Wall.TotalDb.IsSet() && *Wall.TotalDb > Previous;
+			Previous = Wall.TotalDb.Get(-1.0);
+			Levels += FString::Printf(TEXT(" %s %.2f"), EnvelopeWallPreset(I).Key, Previous);
+		}
+		Sim->SetNoiseEnvelopeRw(DefaultRw);
+		FListenerMix Open;
+		Sim->SetNoiseEnvelopeOpenFraction(.01);
+		Sim->EvaluateNoiseListener(OutsideM, 8, Open);
+		Sim->SetNoiseEnvelopeOpenFraction(0.0);
+		AddInfo(FString::Printf(TEXT("Outside by wall [dBA]:%s; concrete + 1%% open %.2f"), *Levels, Open.TotalDb.Get(0.0)));
+		TestTrue(TEXT("lighter wall presets are louder outside, in order"), bOrdered && EnvelopeWallPreset(0).Rw == DefaultRw);
+		TestTrue(TEXT("1% open part on concrete is much louder than the closed wall"), Open.TotalDb.IsSet() && *Open.TotalDb > *Outside.TotalDb + 10.0);
+	}
 	FListenerMix Close;
 	Sim->EvaluateNoiseListener(FVector(-.75, 0.0, 1.0), 8, Close);
 	TestTrue(TEXT("standing at a rack front clamps the nearest slots instead of dropping them"), Close.ClampedNearSources > 0 && Close.TotalDb.IsSet());

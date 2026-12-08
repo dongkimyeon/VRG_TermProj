@@ -55,5 +55,7 @@ VRG_TERMPROJ_API FListenerMix MixListener(TConstArrayView<FListenerPath> Paths, 
 
 // Playback level: an LpA of RefDb plays at RefRms (linear full scale 1). Returns the RMS amplitude to give a
 // unit-RMS generator; the result is limited to MaxRms (noise peaks reach about 4x RMS) so a loud room does not clip.
-VRG_TERMPROJ_API double PlaybackRms(double MeanSquarePa2, double RefDb, double RefRms = .25, double MaxRms = .3);
+// Compression (2026-12-08, user: "방 밖 소리가 안 들린다"): playback dB below the reference is scaled by this factor
+// (1 = the computed ratio exactly, 0.5 = a 40 dB drop plays as 20 dB). Order of loudness is kept; listening only.
+VRG_TERMPROJ_API double PlaybackRms(double MeanSquarePa2, double RefDb, double RefRms = .25, double MaxRms = .3, double Compression = 1.0);
 }

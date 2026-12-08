@@ -4,6 +4,8 @@
 #include "Interaction/DataCenterLayoutHud.h"
 #include "Interaction/DataCenterDebugController.h"
 #include "Interaction/VrgHudPaint.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/Canvas.h"
 
 using namespace VrgUi::Theme;
 
@@ -28,6 +30,35 @@ bool ADataCenterLayoutHud::FaultMenuRect(float S, FBox2D& Out) const
 	const float Y = FMath::Clamp(.5f * Canvas->ClipY - .35f * H, VrgUi::BarBottom(S) + 10.f * S, FMath::Max(VrgUi::BarBottom(S) + 10.f * S, Canvas->ClipY - H - 80.f * S));
 	Out = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	return true;
+}
+
+// 2026-12-08 (user: "고장난 설비는 빨갛게"): a red tag over every failed piece of equipment (the controller also draws a
+// red box around it in the scene). Tags take no clicks. Farther than 60 m or behind the camera: not drawn.
+void ADataCenterLayoutHud::DrawFaultMarksV2()
+{
+	const auto* Controller = Cast<ADataCenterDebugController>(GetOwningPlayerController());
+	if (!Canvas || !Controller || !Controller->PlayerCameraManager || Controller->GetFaultMarks().IsEmpty()) return;
+	VrgUi::FHudPaint P;
+	P.C = Canvas;
+	P.S = VrgUi::HudScale(Canvas->ClipX, Canvas->ClipY);
+	const float S = P.S;
+	const FVector Eye = Controller->PlayerCameraManager->GetCameraLocation();
+	const FVector Fwd = Controller->PlayerCameraManager->GetCameraRotation().Vector();
+	const FLinearColor RedCol(.92f, .18f, .18f, 1.f);
+	for (const ADataCenterDebugController::FFaultMark& M : Controller->GetFaultMarks())
+	{
+		const FVector Top = M.CenterCm + FVector(0, 0, FMath::Abs(M.ExtentCm.Z));
+		const FVector D = Top - Eye;
+		if (FVector::DotProduct(D, Fwd) <= 10.0 || D.Size() > 6000.0) continue;
+		const FVector Sp = Canvas->Project(Top);
+		if (Sp.X < 0 || Sp.Y < 0 || Sp.X > Canvas->ClipX || Sp.Y > Canvas->ClipY) continue;
+		const float Tw = P.Measure(M.Label, 10.f, true).X + 16.f * S, Th = 20.f * S;
+		const float X = Sp.X - .5f * Tw, Y = Sp.Y - Th - 8.f * S;
+		P.Rect(X, Y, Tw, Th, RedCol);
+		P.Frame(X, Y, Tw, Th, FLinearColor(1.f, .6f, .6f, 1.f));
+		P.Tri(FVector2D(Sp.X, Sp.Y - 2.f * S), FVector2D(Sp.X - 5.f * S, Y + Th), FVector2D(Sp.X + 5.f * S, Y + Th), RedCol);
+		P.TextMid(M.Label, X + 8.f * S, Y + .5f * Th, 10.f, FLinearColor::White, true);
+	}
 }
 
 void ADataCenterLayoutHud::DrawFaultMenuV2()

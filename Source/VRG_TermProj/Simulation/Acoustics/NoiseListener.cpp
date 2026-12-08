@@ -75,11 +75,14 @@ FListenerMix MixListener(TConstArrayView<FListenerPath> Paths, int32 MaxSpatialV
 	return Mix;
 }
 
-double PlaybackRms(double MeanSquarePa2, double RefDb, double RefRms, double MaxRms)
+double PlaybackRms(double MeanSquarePa2, double RefDb, double RefRms, double MaxRms, double Compression)
 {
 	double RefPa2;
 	if (!(MeanSquarePa2 > 0.0) || !FMath::IsFinite(MeanSquarePa2) || !TryDbToLinear(RefDb, EQuantity::SoundPressure, RefPa2)) return 0.0;
-	const double Rms = RefRms * std::sqrt(MeanSquarePa2 / RefPa2);
+	const double K = FMath::IsFinite(Compression) ? FMath::Clamp(Compression, .1, 1.0) : 1.0;
+	const double Ratio = MeanSquarePa2 / RefPa2;
+	// Below the reference the dB difference is scaled by K; at or above it the ratio is kept (then the cap limits it).
+	const double Rms = RefRms * (Ratio < 1.0 ? std::pow(Ratio, .5 * K) : std::sqrt(Ratio));
 	return FMath::IsFinite(Rms) ? FMath::Min(Rms, MaxRms) : 0.0;
 }
 }

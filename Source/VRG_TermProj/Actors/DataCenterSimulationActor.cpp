@@ -290,9 +290,32 @@ static FAutoConsoleCommand GVrgSimContainmentCommand(
 		}
 	}));
 
+// 2026-12-08 사용자 결정: 게임 실행의 기본은 설비 계산 켬. 클래스 기본값(false)은 그대로 두어 자동화 테스트와
+// -unattended 측정 실행(기존 기록·재현성)은 예전처럼 꺼진 채 시작한다(웹 자동 열림과 같은 구분). 배치 파일의
+// plantEnabled나 vrg.Plant.Enable이 이 값을 덮어쓴다.
+#include "Misc/App.h"
+// 2026-12-08: start the simulation from the console (as Enter does in layout mode), for -ExecCmds checks without key input.
+static FAutoConsoleCommandWithWorld GVrgSimEnter(TEXT("vrg.Sim.Enter"),
+	TEXT("Enter simulation mode from layout mode (the same as the Enter key)."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		if (!World) return;
+		for (TActorIterator<ADataCenterSimulationActor> It(World); It; ++It)
+			if (It->GetSimMode() != ESimMode::Simulation) It->EnterSimulationMode();
+	}));
+
+static TAutoConsoleVariable<int32> CVarVrgPlantDefaultOn(TEXT("vrg.Plant.DefaultOn"), 1,
+	TEXT("1 = 게임 시작 때 설비 계산(vrg.Plant.Enable) 켬(기본). 테스트·-unattended 실행에는 적용하지 않는다."));
+
 void ADataCenterSimulationActor::BeginPlay()
 {
 	Super::BeginPlay();
+	if (CVarVrgPlantDefaultOn.GetValueOnGameThread() != 0 && !GIsAutomationTesting && !FApp::IsUnattended()
+		&& GetWorld() != nullptr && GetWorld()->IsGameWorld())
+	{
+		bFacilityPlant = true;
+		UE_LOG(LogTemp, Display, TEXT("[Plant] 게임 기본: 설비 계산 켬 (끄기: vrg.Plant.Enable 0 뒤 시뮬레이션 다시 진입)"));
+	}
 	if (bStartInLayoutMode)
 	{
 		EnterLayoutMode();

@@ -17,6 +17,21 @@ inline constexpr double EnvelopeDiffuseCd = -6.0;
 
 // Octave sound reduction index [dB] for a single-number Rw (ISO 717-1 reference curve shape, 63 Hz and 8 kHz extrapolated).
 VRG_TERMPROJ_API void EnvelopeReductionDb(double Rw, double (&OutDb)[EnvelopeOctaves]);
+// 2026-12-08 (user: wall options): wall with an open part (louvres, door gaps, vents; R = 0 there). Composite by area
+// (transmission coefficients add): tau = (1 - f) 10^(-R/10) + f. f = 0 gives EnvelopeReductionDb exactly.
+VRG_TERMPROJ_API void EnvelopeCompositeReductionDb(double Rw, double OpenFraction, double (&OutDb)[EnvelopeOctaves]);
+inline constexpr double MaxEnvelopeOpenFraction = 0.5;
+
+// Wall/roof construction presets (single-number Rw). Index 0 is the default.
+struct FEnvelopeWallPreset
+{
+	const TCHAR* Key;     // console name
+	const TCHAR* Label;   // Korean label for logs/HUD
+	double Rw = 0.0;
+	bool bEstimate = true;
+};
+VRG_TERMPROJ_API int32 EnvelopeWallPresetCount();
+VRG_TERMPROJ_API const FEnvelopeWallPreset& EnvelopeWallPreset(int32 Index);
 
 // Spreads an A-weighted total over octaves with an unweighted relative shape; the A-weighted sum of Out equals TotalDbA.
 VRG_TERMPROJ_API bool SplitAWeighted(double TotalDbA, const double (&ShapeDb)[EnvelopeOctaves], double (&OutDb)[EnvelopeOctaves]);

@@ -3,6 +3,7 @@
 // 벽·지붕 너머 실내 팬(ISO 12354-4 단순형). 근거·한계는 Simulation/Acoustics/NoiseEnvelope.h, docs/기록/10_소음.md.
 #include "Actors/DataCenterSimulationActor.h"
 #include "Actors/AirFieldDebugActor.h"
+#include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Simulation/Air/UniformAirGrid.h"
@@ -26,6 +27,11 @@ namespace
 void ADataCenterSimulationActor::SetNoiseEnvelopeRw(double Rw)
 {
 	if (FMath::IsFinite(Rw) && Rw >= 0.0 && Rw <= 100.0) NoiseEnvelopeRw = Rw;
+}
+
+void ADataCenterSimulationActor::SetNoiseEnvelopeOpenFraction(double Fraction)
+{
+	if (FMath::IsFinite(Fraction) && Fraction >= 0.0 && Fraction <= MaxEnvelopeOpenFraction) NoiseEnvelopeOpenFraction = Fraction;
 }
 
 bool ADataCenterSimulationActor::EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, FListenerMix& Out) const
@@ -180,7 +186,7 @@ double ADataCenterSimulationActor::AddEnvelopeOutwardPaths(const FVector& Positi
 	const auto Air = OutdoorAir(Plant.GetThermalSpec().AmbientK, OutdoorNoiseEnvironment.RelativeHumidity, OutdoorNoiseEnvironment.PressurePa);
 	if (!Air.IsSet()) return 0.0;
 	double R[EnvelopeOctaves];
-	EnvelopeReductionDb(NoiseEnvelopeRw, R);
+	EnvelopeCompositeReductionDb(NoiseEnvelopeRw, NoiseEnvelopeOpenFraction, R);
 	double Total = 0.0;
 	for (const FEnvelopePatch& Patch : EnvelopePatches)
 	{
@@ -212,7 +218,7 @@ double ADataCenterSimulationActor::AddEnvelopeInwardPaths(int32 Zone, TArray<FLi
 	const auto Air = OutdoorAir(Plant.GetThermalSpec().AmbientK, OutdoorNoiseEnvironment.RelativeHumidity, OutdoorNoiseEnvironment.PressurePa);
 	if (!Air.IsSet()) return 0.0;
 	double R[EnvelopeOctaves], AreaDb[EnvelopeOctaves], LpIn[EnvelopeOctaves];
-	EnvelopeReductionDb(NoiseEnvelopeRw, R);
+	EnvelopeCompositeReductionDb(NoiseEnvelopeRw, NoiseEnvelopeOpenFraction, R);
 	for (int32 Band = 0; Band < EnvelopeOctaves; ++Band)
 	{
 		const TOptional<double> A = IndoorAbsorptionAreaM2(IndoorNoiseZones[Zone], IndoorNoiseAbsorption, Band);
@@ -257,6 +263,57 @@ namespace
 			{
 				It->SetNoiseEnvelopeRw(FCString::Atod(*Args[0]));
 				UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] wall Rw %.1f dB"), It->GetNoiseEnvelopeRw());
+			}
+		}));
+
+	void ReportWall(const ADataCenterSimulationActor& Sim, const TCHAR* Label)
+	{
+		double R[EnvelopeOctaves];
+		EnvelopeCompositeReductionDb(Sim.GetNoiseEnvelopeRw(), Sim.GetNoiseEnvelopeOpenFraction(), R);
+		const FString Text = FString::Printf(TEXT("벽·지붕: %s (Rw %.0f dB), 열린 부분 %.1f%% -> 1 kHz 차음 %.1f dB"),
+			Label, Sim.GetNoiseEnvelopeRw(), 100.0 * Sim.GetNoiseEnvelopeOpenFraction(), R[4]);
+		UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] %s"), *Text);
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::Cyan, Text);
+	}
+
+	// 2026-12-08 (user: "벽 옵션도 여러 개"): wall/roof construction presets and the open part, for listening outside.
+	FAutoConsoleCommandWithWorldAndArgs GNoiseWall(TEXT("vrg.Noise.Wall"),
+		TEXT("Wall/roof construction for hearing the room outside: vrg.Noise.Wall <0..4 | concrete|block|drywall|glass|panel | list>. "
+			"0 concrete 150 mm Rw 50 (default), 1 block Rw 45, 2 drywall Rw 40, 3 glass Rw 33, 4 sandwich panel Rw 25 (1-4 ESTIMATE)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (!World) return;
+			if (Args.Num() != 1 || Args[0] == TEXT("list"))
+			{
+				for (int32 I = 0; I < EnvelopeWallPresetCount(); ++I)
+				{
+					const FEnvelopeWallPreset& P = EnvelopeWallPreset(I);
+					UE_LOG(LogTemp, Display, TEXT("[NoiseAudio] wall %d %s: %s Rw %.0f dB%s"), I, P.Key, P.Label, P.Rw, P.bEstimate ? TEXT(" (추정)") : TEXT(""));
+				}
+				return;
+			}
+			int32 Index = INDEX_NONE;
+			if (Args[0].IsNumeric()) Index = FCString::Atoi(*Args[0]);
+			else for (int32 I = 0; I < EnvelopeWallPresetCount(); ++I) if (Args[0] == EnvelopeWallPreset(I).Key) Index = I;
+			if (Index < 0 || Index >= EnvelopeWallPresetCount()) { UE_LOG(LogTemp, Warning, TEXT("[NoiseAudio] unknown wall '%s' (vrg.Noise.Wall list)"), *Args[0]); return; }
+			const FEnvelopeWallPreset& Preset = EnvelopeWallPreset(Index);
+			for (TActorIterator<ADataCenterSimulationActor> It(World); It; ++It)
+			{
+				It->SetNoiseEnvelopeRw(Preset.Rw);
+				ReportWall(**It, Preset.Label);
+			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GNoiseWallOpen(TEXT("vrg.Noise.WallOpen"),
+		TEXT("Open part of the walls and roof in percent (louvres, door gaps, vents; 0..50, default 0): vrg.Noise.WallOpen <%>."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (!World || Args.Num() != 1) return;
+			const double Percent = FCString::Atod(*Args[0]);
+			for (TActorIterator<ADataCenterSimulationActor> It(World); It; ++It)
+			{
+				It->SetNoiseEnvelopeOpenFraction(Percent / 100.0);
+				ReportWall(**It, TEXT("현재 재질"));
 			}
 		}));
 }

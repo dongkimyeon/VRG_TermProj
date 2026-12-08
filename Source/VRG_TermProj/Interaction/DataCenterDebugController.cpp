@@ -12,6 +12,7 @@
 #include "Interaction/VrgUiStyle.h"
 #include "Interaction/DataCenterLayoutHud.h"
 #include "Interaction/RoomSettingsWidget.h"
+#include "Interaction/NoiseSettingsWidget.h"
 #include "Simulation/Core/VrgHud.h"
 
 #include "Actors/DataCenterRoomActor.h"
@@ -400,6 +401,7 @@ void ADataCenterDebugController::SetupInputComponent()
 		{ TEXT("UiThemeC"), EKeys::F3, &ADataCenterDebugController::OnThemeC },
 		{ TEXT("NoiseView"), EKeys::N, &ADataCenterDebugController::OnToggleNoiseView },    // 2026-11-28 noise view
 		{ TEXT("NoiseAudio"), EKeys::M, &ADataCenterDebugController::OnToggleNoiseAudio },  // 2026-12-02 noise listening
+		{ TEXT("NoisePanel"), EKeys::K, &ADataCenterDebugController::OnToggleNoisePanel },  // 2026-12-08 noise settings panel
 		{ TEXT("FaultUp"), EKeys::Up, &ADataCenterDebugController::OnFaultUp },             // 2026-12-02 fault interaction
 		{ TEXT("FaultDown"), EKeys::Down, &ADataCenterDebugController::OnFaultDown },
 		{ TEXT("FaultLeft"), EKeys::Left, &ADataCenterDebugController::OnFaultLeft },
@@ -3348,6 +3350,7 @@ void ADataCenterDebugController::Tick(float DeltaTime)
 	DrawRoomCeilings();
 	if (!IsLayoutMode() && LeakToolMode != 0) UpdateLeakTool();
 	UpdateFaultInteraction();
+	UpdateFaultMarks();
 
 	// Start view: retried for a few frames (the pawn is possessed after BeginPlay), then given up.
 	if (!bRoomSettingsOpen && bFrameEquipmentOnStart && StartFrameAttempts >= 0 && StartFrameAttempts < 30)
@@ -3583,6 +3586,59 @@ void ADataCenterDebugController::UpdateFaultInteraction()
 				const auto& E = PD->GetSnapshot().Equipment[T.PlantEquip];
 				DrawDebugBox(World, SimUnits::MetersToUnreal(E.CenterM), SimUnits::MetersToUnreal(.5 * E.SizeM), E.Rotation, Mark, false, -1.f, SDPG_World, 2.f);
 			}
+}
+
+// 2026-12-08: red marks on failed equipment (simulation mode). Reads existing state only; display, not physics.
+void ADataCenterDebugController::UpdateFaultMarks()
+{
+	FaultMarks.Reset();
+	ADataCenterSimulationActor* Sim = FindSimActor();
+	UWorld* World = GetWorld();
+	if (!World || !Sim || IsLayoutMode() || Sim->GetSimMode() != ESimMode::Simulation) return;
+	auto AddActor = [&](const AActor* A, const FString& Label)
+	{
+		FVector SizeM;
+		if (!A || !PlaceableBoxM(A, SizeM)) return;
+		const FTransform X = A->GetActorTransform();
+		FFaultMark& M = FaultMarks.AddDefaulted_GetRef();
+		M.CenterCm = X.TransformPosition(FVector(0, 0, SizeM.Z * 50.0));
+		M.ExtentCm = FVector(SizeM.X * 50.0, SizeM.Y * 50.0, SizeM.Z * 50.0) * X.GetScale3D() + FVector(4.0);
+		M.Rotation = X.GetRotation();
+		M.Label = Label;
+	};
+	for (TActorIterator<ACrahUnitActor> It(World); It; ++It)
+		if (!It->IsPowered()) AddActor(*It, TEXT("고장 · 정지"));
+	for (TActorIterator<ASpineCabinetActor> It(World); It; ++It)
+		if (!It->IsPowered()) AddActor(*It, TEXT("고장 · 전원 꺼짐"));
+	for (TActorIterator<ACoolingDistributionUnitActor> It(World); It; ++It)
+		if (It->GetFailedPumps() > 0)
+			AddActor(*It, FString::Printf(TEXT("고장 · 펌프 %d/%d%s"), It->GetFailedPumps(), It->GetNumPumps(), It->HasHealthyPump() ? TEXT(" (예비 운전)") : TEXT(" 전부 정지")));
+	if (Room)
+		for (ARackThermalActor* Rack : Room->GetRoutedRacks())
+			if (Rack && Room->IsRackValveClosed(Rack)) AddActor(Rack, TEXT("격리 · 밸브 닫힘"));
+	const auto& Sites = Sim->GetLiveLeakSites();
+	for (int32 I = 0; I < Sites.Num(); ++I)
+	{
+		const double HoleM = Sim->GetLiveLeakHoleDiameterM(I);
+		if (!(HoleM > 0.0)) continue;
+		FFaultMark& M = FaultMarks.AddDefaulted_GetRef();
+		M.CenterCm = SimUnits::MetersToUnreal(Sites[I].PositionM);
+		M.ExtentCm = FVector(12.0);
+		M.Label = FString::Printf(TEXT("누수 %.0f mm"), HoleM * 1000.0);
+	}
+	if (const AFacilityPlantDisplayActor* PD = Sim->GetPlantDisplay())
+		for (const auto& E : PD->GetSnapshot().Equipment)
+			if (E.bFailed)
+			{
+				FFaultMark& M = FaultMarks.AddDefaulted_GetRef();
+				M.CenterCm = SimUnits::MetersToUnreal(E.CenterM);
+				M.ExtentCm = SimUnits::MetersToUnreal(.5 * E.SizeM) + FVector(4.0);
+				M.Rotation = E.Rotation;
+				M.Label = TEXT("고장");
+			}
+	const FColor Red(235, 45, 45);
+	for (const FFaultMark& M : FaultMarks)
+		DrawDebugBox(World, M.CenterCm, M.ExtentCm, M.Rotation, Red, false, -1.f, SDPG_World, 3.f);
 }
 
 FString ADataCenterDebugController::GetFaultToast() const
@@ -3836,10 +3892,14 @@ void ADataCenterDebugController::RefreshInteractionInputMode()
 		return; // UIOnly must survive normal per-frame input-mode refresh.
 	}
 	if (!IsLayoutMode()) { CancelRackAddition(); EndLayoutMarquee(false); EndLayoutDrag(false); LayoutSelection.Reset(); }
-	else if (LeakToolMode != 0) { LeakToolMode = 0; LeakToolAimed = INDEX_NONE; }   // W1: the leak tool belongs to a run
+	else
+	{
+		if (LeakToolMode != 0) { LeakToolMode = 0; LeakToolAimed = INDEX_NONE; }   // W1: the leak tool belongs to a run
+		if (bNoisePanelOpen) SetNoisePanelOpen(false);                              // the noise panel belongs to a run too
+	}
 	if (OpenPatchMaps > 0) return;
 	const bool bLayout = IsLayoutMode();
-	const bool bCursor = bLayout || LeakToolMode != 0;   // W1: the leak tool aims with the cursor
+	const bool bCursor = bLayout || LeakToolMode != 0 || bNoisePanelOpen;   // W1: the leak tool aims with the cursor; noise panel buttons
 	if (bInputModeInitialized && bLastLayoutInputMode == bLayout && bLastCursorInputMode == bCursor) return;
 	bInputModeInitialized = true;
 	bLastLayoutInputMode = bLayout;
@@ -3910,6 +3970,31 @@ void ADataCenterDebugController::CloseRoomSettings(URoomSettingsWidget* Expected
 	bLayoutLeftControl = bLayoutRightControl = false;
 	if (RoomSettingsWidget) { RoomSettingsWidget->RemoveFromParent(); RoomSettingsWidget = nullptr; }
 	bInputModeInitialized = false; RefreshInteractionInputMode();
+}
+
+// 2026-12-08 noise sound settings panel: non-modal, simulation mode only. The cursor shows while it is open (buttons);
+// RMB look, WASD and every other key keep working. The per-frame input refresh picks up the cursor change.
+void ADataCenterDebugController::SetNoisePanelOpen(bool bOpen)
+{
+	if (bOpen)
+	{
+		ADataCenterSimulationActor* Sim = FindSimActor();
+		if (bNoisePanelOpen || bRoomSettingsOpen || IsLayoutMode() || !Sim || Sim->GetSimMode() != ESimMode::Simulation) return;
+		if (GetLocalPlayer())
+		{
+			NoisePanelWidget = CreateWidget<UNoiseSettingsWidget>(this);
+			if (NoisePanelWidget) NoisePanelWidget->AddToViewport(105);
+		}
+		bNoisePanelOpen = true;
+	}
+	else
+	{
+		if (!bNoisePanelOpen) return;
+		if (NoisePanelWidget) { NoisePanelWidget->RemoveFromParent(); NoisePanelWidget = nullptr; }
+		bNoisePanelOpen = false;
+	}
+	bInputModeInitialized = false;
+	UE_LOG(LogTemp, Display, TEXT("[Noise] K: 소음 소리 설정 창 %s"), bNoisePanelOpen ? TEXT("열기") : TEXT("닫기"));
 }
 
 FRoomAirDomainSettings ADataCenterDebugController::GetRoomSettingsDraft() const
@@ -4008,7 +4093,7 @@ void ADataCenterDebugController::GetHelpLines(TArray<FString>& Out) const
 		TEXT("[보기] V 공기 표시: 온도 볼륨 → 유선(속도) → 유선(온도) → 유선+볼륨 → 평면(위에서) → 화살표"),
 		TEXT("[시간·시연] [ / ] 배속 0.5·1·2·4배 · 콘솔 vrg.Demo leak | leakprotect | pump | flood | valve | heatwave | clear"),
 		TEXT("[소음] N 소음 보기 켜기·끄기(수신점이 없으면 실내 지도 자동) · 화면 가운데 점의 LpA·LAeq · 콘솔 vrg.Noise.*"),
-		TEXT("[소리] M 카메라 위치 소음 소리 켜기·끄기(계산 LpA로 크기, 가까운 장비는 방향 있게) · vrg.Noise.Audio.RefDb·GainDb·Status"),
+		TEXT("[소리] M 카메라 위치 소음 소리 켜기·끄기(계산 LpA로 크기, 가까운 장비는 방향 있게) · K 소리 설정 창(벽 재질·열린 부분·재생 크기 버튼)"),
 		TEXT("[고장] 장비·배관을 조준선으로 보면 고장 선택지 · 위·아래 화살표 고르기 · 좌·우 화살표 값(구멍 mm 등) · Space 실행 · R로 처음부터 하면 사라짐"),
 		TEXT("[화면] F1 테마 A 기본 · F2 테마 B 관제실 앰버 · F3 테마 C 라이트"),
 	};

@@ -61,6 +61,7 @@ private:
 	TArray<int32> VoiceGroup;   // group each spatial voice plays (INDEX_NONE = free)
 	VrgNoise::FListenerMix LastMix;
 	double UpdateAccumS = 0.0;
+	double NextLogS = 0.0;
 	bool bPlaying = false;
 	bool bListenerClaimed = false;
 };

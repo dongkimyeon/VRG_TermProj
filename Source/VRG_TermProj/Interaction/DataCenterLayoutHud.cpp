@@ -288,6 +288,7 @@ void ADataCenterLayoutHud::DrawHUD()
 		const float LegendMargin = 16.f * S + 48.f * S + 14.f * S;
 		const float AirH = DrawAirLegendV2(LegendMargin);
 		DrawNoiseV2(LegendMargin + (AirH > 0.f ? AirH + 10.f * S : 0.f));   // 2026-11-28: noise in the new look
+		DrawFaultMarksV2();   // 2026-12-08 red tags on failed equipment, under the panels
 		DrawHudV2();
 		DrawFaultMenuV2();
 		DrawMarquee();

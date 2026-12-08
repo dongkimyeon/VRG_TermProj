@@ -408,6 +408,9 @@ public:
 	bool EvaluateNoiseListener(const FVector& PositionM, int32 MaxSpatialVoices, VrgNoise::FListenerMix& Out) const;
 	void SetNoiseEnvelopeRw(double Rw);
 	double GetNoiseEnvelopeRw() const { return NoiseEnvelopeRw; }
+	// Open part of the walls and roof (louvres, door gaps, vents), 0..0.5 of the area (2026-12-08, wall options).
+	void SetNoiseEnvelopeOpenFraction(double Fraction);
+	double GetNoiseEnvelopeOpenFraction() const { return NoiseEnvelopeOpenFraction; }
 	VrgNoise::FNoiseLayout CaptureNoiseLayout() const;
 	void ApplyNoiseLayout(const VrgNoise::FNoiseLayout& ValidatedSettings);
 	const VrgNoise::FNoiseReceiverGroup& GetNoiseReceiverGroup(VrgNoise::EReceiverSet Set) const { return NoiseReceiverGroups[int32(Set)]; }
@@ -1095,6 +1098,7 @@ private:
 	bool bOutdoorListenerPlant = false;
 	TArray<VrgNoise::FEnvelopePatch> EnvelopePatches;   // walls and roof of the room box (listening)
 	double NoiseEnvelopeRw = VrgNoise::DefaultEnvelopeRw;
+	double NoiseEnvelopeOpenFraction = 0.0;
 	void AddIndoorListenerPaths(const FVector& PositionM, int32 Zone, TArray<VrgNoise::FListenerPath>& Paths, VrgNoise::FListenerMix& Counts) const;
 	void AddOutdoorListenerPaths(const FVector& PositionM, TArray<VrgNoise::FListenerPath>& Paths, VrgNoise::FListenerMix& Counts) const;
 	double AddEnvelopeOutwardPaths(const FVector& PositionM, TArray<VrgNoise::FListenerPath>& Paths) const;

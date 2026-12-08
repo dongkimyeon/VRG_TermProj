@@ -568,6 +568,7 @@ void ADataCenterLayoutHud::DrawHudV2()
 				{ TEXT("R"), TEXT("처음부터"), TEXT(""), false },
 				{ TEXT("N"), TEXT("소음"), Noise.bShow ? TEXT("켬") : TEXT("끔"), Noise.bShow },
 				{ TEXT("M"), TEXT("소리"), bAudio ? TEXT("켬") : TEXT("끔"), bAudio },
+				{ TEXT("K"), TEXT("소리 설정"), TEXT(""), Controller->IsNoisePanelOpen() },
 				{ TEXT("Enter"), TEXT("배치 모드"), TEXT(""), false },
 			};
 			const float Th = 48.f * S, Gp = 10.f * S;
